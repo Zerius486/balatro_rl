@@ -1,0 +1,29 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "balatro-rl"
+version = "0.1.0"
+description = "Headless Balatro 1.0.1o rules simulator with Rust core and Python bindings"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=8", "ruff>=0.11", "maturin>=1.16,<2"]
+
+[tool.maturin]
+manifest-path = "crates/balatro_py/Cargo.toml"
+python-source = "python"
+module-name = "balatro_rl._core"
+features = ["pyo3/extension-module"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["python"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

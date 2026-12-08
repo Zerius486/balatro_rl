@@ -1,0 +1,15 @@
+[package]
+name = "balatro_py"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+balatro_core = { path = "../balatro_core" }
+pyo3 = { version = "0.30", features = ["extension-module"] }
+serde_json = "1"

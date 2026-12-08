@@ -1,0 +1,1956 @@
+[
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [
+        {
+          "id": "v_seed_money"
+        },
+        {
+          "id": "v_money_tree"
+        },
+        {
+          "id": "j_to_the_moon"
+        },
+        {
+          "id": "j_rocket"
+        },
+        {
+          "id": "j_golden"
+        },
+        {
+          "id": "j_satellite"
+        }
+      ],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [
+        {
+          "id": "no_reward"
+        },
+        {
+          "id": "no_extra_hand_money"
+        },
+        {
+          "id": "no_interest"
+        }
+      ],
+      "modifiers": []
+    },
+    "vouchers": [],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "The Omelette",
+    "id": "c_omelette_1",
+    "jokers": [
+      {
+        "id": "j_egg"
+      },
+      {
+        "id": "j_egg"
+      },
+      {
+        "id": "j_egg"
+      },
+      {
+        "id": "j_egg"
+      },
+      {
+        "id": "j_egg"
+      }
+    ]
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [],
+      "modifiers": []
+    },
+    "vouchers": [],
+    "deck": {
+      "cards": [
+        {
+          "r": "4",
+          "s": "D"
+        },
+        {
+          "r": "5",
+          "s": "D"
+        },
+        {
+          "r": "6",
+          "s": "D"
+        },
+        {
+          "r": "7",
+          "s": "D"
+        },
+        {
+          "r": "8",
+          "s": "D"
+        },
+        {
+          "r": "9",
+          "s": "D"
+        },
+        {
+          "r": "T",
+          "s": "D"
+        },
+        {
+          "r": "J",
+          "s": "D"
+        },
+        {
+          "r": "Q",
+          "s": "D"
+        },
+        {
+          "r": "K",
+          "s": "D"
+        },
+        {
+          "r": "J",
+          "s": "D"
+        },
+        {
+          "r": "Q",
+          "s": "D"
+        },
+        {
+          "r": "K",
+          "s": "D"
+        },
+        {
+          "r": "4",
+          "s": "C"
+        },
+        {
+          "r": "5",
+          "s": "C"
+        },
+        {
+          "r": "6",
+          "s": "C"
+        },
+        {
+          "r": "7",
+          "s": "C"
+        },
+        {
+          "r": "8",
+          "s": "C"
+        },
+        {
+          "r": "9",
+          "s": "C"
+        },
+        {
+          "r": "T",
+          "s": "C"
+        },
+        {
+          "r": "J",
+          "s": "C"
+        },
+        {
+          "r": "Q",
+          "s": "C"
+        },
+        {
+          "r": "K",
+          "s": "C"
+        },
+        {
+          "r": "J",
+          "s": "C"
+        },
+        {
+          "r": "Q",
+          "s": "C"
+        },
+        {
+          "r": "K",
+          "s": "C"
+        },
+        {
+          "r": "4",
+          "s": "H"
+        },
+        {
+          "r": "5",
+          "s": "H"
+        },
+        {
+          "r": "6",
+          "s": "H"
+        },
+        {
+          "r": "7",
+          "s": "H"
+        },
+        {
+          "r": "8",
+          "s": "H"
+        },
+        {
+          "r": "9",
+          "s": "H"
+        },
+        {
+          "r": "T",
+          "s": "H"
+        },
+        {
+          "r": "J",
+          "s": "H"
+        },
+        {
+          "r": "Q",
+          "s": "H"
+        },
+        {
+          "r": "K",
+          "s": "H"
+        },
+        {
+          "r": "J",
+          "s": "H"
+        },
+        {
+          "r": "Q",
+          "s": "H"
+        },
+        {
+          "r": "K",
+          "s": "H"
+        },
+        {
+          "r": "4",
+          "s": "S"
+        },
+        {
+          "r": "5",
+          "s": "S"
+        },
+        {
+          "r": "6",
+          "s": "S"
+        },
+        {
+          "r": "7",
+          "s": "S"
+        },
+        {
+          "r": "8",
+          "s": "S"
+        },
+        {
+          "r": "9",
+          "s": "S"
+        },
+        {
+          "r": "T",
+          "s": "S"
+        },
+        {
+          "r": "J",
+          "s": "S"
+        },
+        {
+          "r": "Q",
+          "s": "S"
+        },
+        {
+          "r": "K",
+          "s": "S"
+        },
+        {
+          "r": "J",
+          "s": "S"
+        },
+        {
+          "r": "Q",
+          "s": "S"
+        },
+        {
+          "r": "K",
+          "s": "S"
+        }
+      ],
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "15 Minute City",
+    "id": "c_city_1",
+    "jokers": [
+      {
+        "eternal": true,
+        "id": "j_ride_the_bus"
+      },
+      {
+        "eternal": true,
+        "id": "j_shortcut"
+      }
+    ]
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [
+        {
+          "id": "chips_dollar_cap"
+        }
+      ],
+      "modifiers": [
+        {
+          "value": 100,
+          "id": "dollars"
+        }
+      ]
+    },
+    "vouchers": [
+      {
+        "id": "v_seed_money"
+      },
+      {
+        "id": "v_money_tree"
+      }
+    ],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "Rich get Richer",
+    "id": "c_rich_1",
+    "jokers": []
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [],
+      "modifiers": []
+    },
+    "vouchers": [],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "On a Knife's Edge",
+    "id": "c_knife_1",
+    "jokers": [
+      {
+        "pinned": true,
+        "eternal": true,
+        "id": "j_ceremonial"
+      }
+    ]
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [
+        {
+          "value": 4,
+          "id": "flipped_cards"
+        }
+      ],
+      "modifiers": []
+    },
+    "vouchers": [],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "X-ray Vision",
+    "id": "c_xray_1",
+    "jokers": []
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [],
+      "banned_other": [
+        {
+          "type": "blind",
+          "id": "bl_plant"
+        }
+      ]
+    },
+    "rules": {
+      "custom": [
+        {
+          "id": "no_extra_hand_money"
+        },
+        {
+          "id": "no_interest"
+        }
+      ],
+      "modifiers": []
+    },
+    "vouchers": [],
+    "deck": {
+      "cards": [
+        {
+          "r": "2",
+          "s": "D"
+        },
+        {
+          "r": "3",
+          "s": "D"
+        },
+        {
+          "r": "4",
+          "s": "D"
+        },
+        {
+          "r": "5",
+          "s": "D"
+        },
+        {
+          "r": "6",
+          "s": "D"
+        },
+        {
+          "r": "7",
+          "s": "D"
+        },
+        {
+          "r": "8",
+          "s": "D"
+        },
+        {
+          "r": "9",
+          "s": "D"
+        },
+        {
+          "r": "2",
+          "s": "C"
+        },
+        {
+          "r": "3",
+          "s": "C"
+        },
+        {
+          "r": "4",
+          "s": "C"
+        },
+        {
+          "r": "5",
+          "s": "C"
+        },
+        {
+          "r": "6",
+          "s": "C"
+        },
+        {
+          "r": "7",
+          "s": "C"
+        },
+        {
+          "r": "8",
+          "s": "C"
+        },
+        {
+          "r": "9",
+          "s": "C"
+        },
+        {
+          "r": "2",
+          "s": "H"
+        },
+        {
+          "r": "3",
+          "s": "H"
+        },
+        {
+          "r": "4",
+          "s": "H"
+        },
+        {
+          "r": "5",
+          "s": "H"
+        },
+        {
+          "r": "6",
+          "s": "H"
+        },
+        {
+          "r": "7",
+          "s": "H"
+        },
+        {
+          "r": "8",
+          "s": "H"
+        },
+        {
+          "r": "9",
+          "s": "H"
+        },
+        {
+          "r": "2",
+          "s": "S"
+        },
+        {
+          "r": "3",
+          "s": "S"
+        },
+        {
+          "r": "4",
+          "s": "S"
+        },
+        {
+          "r": "5",
+          "s": "S"
+        },
+        {
+          "r": "6",
+          "s": "S"
+        },
+        {
+          "r": "7",
+          "s": "S"
+        },
+        {
+          "r": "8",
+          "s": "S"
+        },
+        {
+          "r": "9",
+          "s": "S"
+        }
+      ],
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "Mad World",
+    "id": "c_mad_world_1",
+    "jokers": [
+      {
+        "edition": "negative",
+        "eternal": true,
+        "id": "j_pareidolia"
+      },
+      {
+        "eternal": true,
+        "id": "j_business"
+      }
+    ]
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [
+        {
+          "value": 5,
+          "id": "minus_hand_size_per_X_dollar"
+        }
+      ],
+      "modifiers": [
+        {
+          "value": 10,
+          "id": "hand_size"
+        }
+      ]
+    },
+    "vouchers": [],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "Luxury Tax",
+    "id": "c_luxury_1",
+    "jokers": []
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [
+        {
+          "id": "j_gros_michel"
+        },
+        {
+          "id": "j_ice_cream"
+        },
+        {
+          "id": "j_cavendish"
+        },
+        {
+          "id": "j_turtle_bean"
+        },
+        {
+          "id": "j_ramen"
+        },
+        {
+          "id": "j_diet_cola"
+        },
+        {
+          "id": "j_selzer"
+        },
+        {
+          "id": "j_popcorn"
+        },
+        {
+          "id": "j_mr_bones"
+        },
+        {
+          "id": "j_invisible"
+        },
+        {
+          "id": "j_luchador"
+        }
+      ],
+      "banned_other": [
+        {
+          "type": "blind",
+          "id": "bl_final_leaf"
+        }
+      ]
+    },
+    "rules": {
+      "custom": [
+        {
+          "id": "all_eternal"
+        }
+      ],
+      "modifiers": []
+    },
+    "vouchers": [],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "Non-Perishable",
+    "id": "c_non_perishable_1",
+    "jokers": []
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [],
+      "modifiers": []
+    },
+    "vouchers": [],
+    "deck": {
+      "type": "Challenge Deck",
+      "cards": [
+        {
+          "r": "2",
+          "s": "D"
+        },
+        {
+          "r": "3",
+          "s": "D"
+        },
+        {
+          "r": "4",
+          "s": "D"
+        },
+        {
+          "r": "5",
+          "s": "D"
+        },
+        {
+          "r": "6",
+          "s": "D"
+        },
+        {
+          "r": "7",
+          "s": "D"
+        },
+        {
+          "r": "8",
+          "s": "D"
+        },
+        {
+          "r": "9",
+          "s": "D"
+        },
+        {
+          "r": "T",
+          "s": "D"
+        },
+        {
+          "s": "D",
+          "e": "m_stone",
+          "r": "J"
+        },
+        {
+          "s": "D",
+          "e": "m_stone",
+          "r": "Q"
+        },
+        {
+          "s": "D",
+          "e": "m_stone",
+          "r": "K"
+        },
+        {
+          "r": "A",
+          "s": "D"
+        },
+        {
+          "r": "2",
+          "s": "C"
+        },
+        {
+          "r": "3",
+          "s": "C"
+        },
+        {
+          "r": "4",
+          "s": "C"
+        },
+        {
+          "r": "5",
+          "s": "C"
+        },
+        {
+          "r": "6",
+          "s": "C"
+        },
+        {
+          "r": "7",
+          "s": "C"
+        },
+        {
+          "r": "8",
+          "s": "C"
+        },
+        {
+          "r": "9",
+          "s": "C"
+        },
+        {
+          "r": "T",
+          "s": "C"
+        },
+        {
+          "s": "C",
+          "e": "m_stone",
+          "r": "J"
+        },
+        {
+          "s": "C",
+          "e": "m_stone",
+          "r": "Q"
+        },
+        {
+          "s": "C",
+          "e": "m_stone",
+          "r": "K"
+        },
+        {
+          "r": "A",
+          "s": "C"
+        },
+        {
+          "r": "2",
+          "s": "H"
+        },
+        {
+          "r": "3",
+          "s": "H"
+        },
+        {
+          "r": "4",
+          "s": "H"
+        },
+        {
+          "r": "5",
+          "s": "H"
+        },
+        {
+          "r": "6",
+          "s": "H"
+        },
+        {
+          "r": "7",
+          "s": "H"
+        },
+        {
+          "r": "8",
+          "s": "H"
+        },
+        {
+          "r": "9",
+          "s": "H"
+        },
+        {
+          "r": "T",
+          "s": "H"
+        },
+        {
+          "s": "H",
+          "e": "m_stone",
+          "r": "J"
+        },
+        {
+          "s": "H",
+          "e": "m_stone",
+          "r": "Q"
+        },
+        {
+          "s": "H",
+          "e": "m_stone",
+          "r": "K"
+        },
+        {
+          "r": "A",
+          "s": "H"
+        },
+        {
+          "r": "2",
+          "s": "S"
+        },
+        {
+          "r": "3",
+          "s": "S"
+        },
+        {
+          "r": "4",
+          "s": "S"
+        },
+        {
+          "r": "5",
+          "s": "S"
+        },
+        {
+          "r": "6",
+          "s": "S"
+        },
+        {
+          "r": "7",
+          "s": "S"
+        },
+        {
+          "r": "8",
+          "s": "S"
+        },
+        {
+          "r": "9",
+          "s": "S"
+        },
+        {
+          "r": "T",
+          "s": "S"
+        },
+        {
+          "s": "S",
+          "e": "m_stone",
+          "r": "J"
+        },
+        {
+          "s": "S",
+          "e": "m_stone",
+          "r": "Q"
+        },
+        {
+          "s": "S",
+          "e": "m_stone",
+          "r": "K"
+        },
+        {
+          "r": "A",
+          "s": "S"
+        }
+      ]
+    },
+    "consumeables": [],
+    "name": "Medusa",
+    "id": "c_medusa_1",
+    "jokers": [
+      {
+        "eternal": true,
+        "id": "j_marble"
+      }
+    ]
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [
+        {
+          "id": "debuff_played_cards"
+        }
+      ],
+      "modifiers": []
+    },
+    "vouchers": [],
+    "deck": {
+      "type": "Challenge Deck",
+      "cards": [
+        {
+          "s": "D",
+          "g": "Red",
+          "r": "2"
+        },
+        {
+          "s": "D",
+          "g": "Red",
+          "r": "3"
+        },
+        {
+          "s": "D",
+          "g": "Red",
+          "r": "4"
+        },
+        {
+          "s": "D",
+          "g": "Red",
+          "r": "5"
+        },
+        {
+          "s": "D",
+          "g": "Red",
+          "r": "6"
+        },
+        {
+          "s": "D",
+          "g": "Red",
+          "r": "7"
+        },
+        {
+          "s": "D",
+          "g": "Red",
+          "r": "8"
+        },
+        {
+          "s": "D",
+          "g": "Red",
+          "r": "9"
+        },
+        {
+          "s": "D",
+          "g": "Red",
+          "r": "T"
+        },
+        {
+          "s": "D",
+          "g": "Red",
+          "r": "J"
+        },
+        {
+          "s": "D",
+          "g": "Red",
+          "r": "Q"
+        },
+        {
+          "s": "D",
+          "g": "Red",
+          "r": "K"
+        },
+        {
+          "s": "D",
+          "g": "Red",
+          "r": "A"
+        },
+        {
+          "s": "C",
+          "g": "Red",
+          "r": "2"
+        },
+        {
+          "s": "C",
+          "g": "Red",
+          "r": "3"
+        },
+        {
+          "s": "C",
+          "g": "Red",
+          "r": "4"
+        },
+        {
+          "s": "C",
+          "g": "Red",
+          "r": "5"
+        },
+        {
+          "s": "C",
+          "g": "Red",
+          "r": "6"
+        },
+        {
+          "s": "C",
+          "g": "Red",
+          "r": "7"
+        },
+        {
+          "s": "C",
+          "g": "Red",
+          "r": "8"
+        },
+        {
+          "s": "C",
+          "g": "Red",
+          "r": "9"
+        },
+        {
+          "s": "C",
+          "g": "Red",
+          "r": "T"
+        },
+        {
+          "s": "C",
+          "g": "Red",
+          "r": "J"
+        },
+        {
+          "s": "C",
+          "g": "Red",
+          "r": "Q"
+        },
+        {
+          "s": "C",
+          "g": "Red",
+          "r": "K"
+        },
+        {
+          "s": "C",
+          "g": "Red",
+          "r": "A"
+        },
+        {
+          "s": "H",
+          "g": "Red",
+          "r": "2"
+        },
+        {
+          "s": "H",
+          "g": "Red",
+          "r": "3"
+        },
+        {
+          "s": "H",
+          "g": "Red",
+          "r": "4"
+        },
+        {
+          "s": "H",
+          "g": "Red",
+          "r": "5"
+        },
+        {
+          "s": "H",
+          "g": "Red",
+          "r": "6"
+        },
+        {
+          "s": "H",
+          "g": "Red",
+          "r": "7"
+        },
+        {
+          "s": "H",
+          "g": "Red",
+          "r": "8"
+        },
+        {
+          "s": "H",
+          "g": "Red",
+          "r": "9"
+        },
+        {
+          "s": "H",
+          "g": "Red",
+          "r": "T"
+        },
+        {
+          "s": "H",
+          "g": "Red",
+          "r": "J"
+        },
+        {
+          "s": "H",
+          "g": "Red",
+          "r": "Q"
+        },
+        {
+          "s": "H",
+          "g": "Red",
+          "r": "K"
+        },
+        {
+          "s": "H",
+          "g": "Red",
+          "r": "A"
+        },
+        {
+          "s": "S",
+          "g": "Red",
+          "r": "2"
+        },
+        {
+          "s": "S",
+          "g": "Red",
+          "r": "3"
+        },
+        {
+          "s": "S",
+          "g": "Red",
+          "r": "4"
+        },
+        {
+          "s": "S",
+          "g": "Red",
+          "r": "5"
+        },
+        {
+          "s": "S",
+          "g": "Red",
+          "r": "6"
+        },
+        {
+          "s": "S",
+          "g": "Red",
+          "r": "7"
+        },
+        {
+          "s": "S",
+          "g": "Red",
+          "r": "8"
+        },
+        {
+          "s": "S",
+          "g": "Red",
+          "r": "9"
+        },
+        {
+          "s": "S",
+          "g": "Red",
+          "r": "T"
+        },
+        {
+          "s": "S",
+          "g": "Red",
+          "r": "J"
+        },
+        {
+          "s": "S",
+          "g": "Red",
+          "r": "Q"
+        },
+        {
+          "s": "S",
+          "g": "Red",
+          "r": "K"
+        },
+        {
+          "s": "S",
+          "g": "Red",
+          "r": "A"
+        }
+      ]
+    },
+    "consumeables": [],
+    "name": "Double or Nothing",
+    "id": "c_double_nothing_1",
+    "jokers": []
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [],
+      "banned_other": [
+        {
+          "type": "blind",
+          "id": "bl_final_leaf"
+        }
+      ]
+    },
+    "rules": {
+      "custom": [
+        {
+          "value": 4,
+          "id": "set_eternal_ante"
+        },
+        {
+          "value": 4,
+          "id": "set_joker_slots_ante"
+        }
+      ],
+      "modifiers": []
+    },
+    "vouchers": [],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "Typecast",
+    "id": "c_typecast_1",
+    "jokers": []
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [
+        {
+          "id": "v_clearance_sale"
+        },
+        {
+          "id": "v_liquidation"
+        }
+      ],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [
+        {
+          "id": "inflation"
+        }
+      ],
+      "modifiers": []
+    },
+    "vouchers": [],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "Inflation",
+    "id": "c_inflation_1",
+    "jokers": [
+      {
+        "id": "j_credit_card"
+      }
+    ]
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [
+        {
+          "id": "no_shop_jokers"
+        }
+      ],
+      "modifiers": []
+    },
+    "vouchers": [
+      {
+        "id": "v_magic_trick"
+      },
+      {
+        "id": "v_illusion"
+      }
+    ],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [
+      {
+        "id": "c_empress"
+      },
+      {
+        "id": "c_emperor"
+      }
+    ],
+    "name": "Bram Poker",
+    "id": "c_bram_poker_1",
+    "jokers": [
+      {
+        "eternal": true,
+        "id": "j_vampire"
+      }
+    ]
+  },
+  {
+    "restrictions": {
+      "banned_tags": [
+        {
+          "id": "tag_standard"
+        }
+      ],
+      "banned_cards": [
+        {
+          "id": "c_magician"
+        },
+        {
+          "id": "c_empress"
+        },
+        {
+          "id": "c_heirophant"
+        },
+        {
+          "id": "c_chariot"
+        },
+        {
+          "id": "c_devil"
+        },
+        {
+          "id": "c_tower"
+        },
+        {
+          "id": "c_lovers"
+        },
+        {
+          "id": "c_incantation"
+        },
+        {
+          "id": "c_grim"
+        },
+        {
+          "id": "c_familiar"
+        },
+        {
+          "ids": [
+            "p_standard_normal_1",
+            "p_standard_normal_2",
+            "p_standard_normal_3",
+            "p_standard_normal_4",
+            "p_standard_jumbo_1",
+            "p_standard_jumbo_2",
+            "p_standard_mega_1",
+            "p_standard_mega_2"
+          ],
+          "id": "p_standard_normal_1"
+        },
+        {
+          "id": "j_marble"
+        },
+        {
+          "id": "j_vampire"
+        },
+        {
+          "id": "j_midas_mask"
+        },
+        {
+          "id": "j_certificate"
+        },
+        {
+          "id": "v_magic_trick"
+        },
+        {
+          "id": "v_illusion"
+        }
+      ],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [],
+      "modifiers": []
+    },
+    "vouchers": [],
+    "deck": {
+      "cards": [
+        {
+          "s": "D",
+          "e": "m_glass",
+          "r": "2"
+        },
+        {
+          "s": "D",
+          "e": "m_glass",
+          "r": "3"
+        },
+        {
+          "s": "D",
+          "e": "m_glass",
+          "r": "4"
+        },
+        {
+          "s": "D",
+          "e": "m_glass",
+          "r": "5"
+        },
+        {
+          "s": "D",
+          "e": "m_glass",
+          "r": "6"
+        },
+        {
+          "s": "D",
+          "e": "m_glass",
+          "r": "7"
+        },
+        {
+          "s": "D",
+          "e": "m_glass",
+          "r": "8"
+        },
+        {
+          "s": "D",
+          "e": "m_glass",
+          "r": "9"
+        },
+        {
+          "s": "D",
+          "e": "m_glass",
+          "r": "T"
+        },
+        {
+          "s": "D",
+          "e": "m_glass",
+          "r": "J"
+        },
+        {
+          "s": "D",
+          "e": "m_glass",
+          "r": "Q"
+        },
+        {
+          "s": "D",
+          "e": "m_glass",
+          "r": "K"
+        },
+        {
+          "s": "D",
+          "e": "m_glass",
+          "r": "A"
+        },
+        {
+          "s": "C",
+          "e": "m_glass",
+          "r": "2"
+        },
+        {
+          "s": "C",
+          "e": "m_glass",
+          "r": "3"
+        },
+        {
+          "s": "C",
+          "e": "m_glass",
+          "r": "4"
+        },
+        {
+          "s": "C",
+          "e": "m_glass",
+          "r": "5"
+        },
+        {
+          "s": "C",
+          "e": "m_glass",
+          "r": "6"
+        },
+        {
+          "s": "C",
+          "e": "m_glass",
+          "r": "7"
+        },
+        {
+          "s": "C",
+          "e": "m_glass",
+          "r": "8"
+        },
+        {
+          "s": "C",
+          "e": "m_glass",
+          "r": "9"
+        },
+        {
+          "s": "C",
+          "e": "m_glass",
+          "r": "T"
+        },
+        {
+          "s": "C",
+          "e": "m_glass",
+          "r": "J"
+        },
+        {
+          "s": "C",
+          "e": "m_glass",
+          "r": "Q"
+        },
+        {
+          "s": "C",
+          "e": "m_glass",
+          "r": "K"
+        },
+        {
+          "s": "C",
+          "e": "m_glass",
+          "r": "A"
+        },
+        {
+          "s": "H",
+          "e": "m_glass",
+          "r": "2"
+        },
+        {
+          "s": "H",
+          "e": "m_glass",
+          "r": "3"
+        },
+        {
+          "s": "H",
+          "e": "m_glass",
+          "r": "4"
+        },
+        {
+          "s": "H",
+          "e": "m_glass",
+          "r": "5"
+        },
+        {
+          "s": "H",
+          "e": "m_glass",
+          "r": "6"
+        },
+        {
+          "s": "H",
+          "e": "m_glass",
+          "r": "7"
+        },
+        {
+          "s": "H",
+          "e": "m_glass",
+          "r": "8"
+        },
+        {
+          "s": "H",
+          "e": "m_glass",
+          "r": "9"
+        },
+        {
+          "s": "H",
+          "e": "m_glass",
+          "r": "T"
+        },
+        {
+          "s": "H",
+          "e": "m_glass",
+          "r": "J"
+        },
+        {
+          "s": "H",
+          "e": "m_glass",
+          "r": "Q"
+        },
+        {
+          "s": "H",
+          "e": "m_glass",
+          "r": "K"
+        },
+        {
+          "s": "H",
+          "e": "m_glass",
+          "r": "A"
+        },
+        {
+          "s": "S",
+          "e": "m_glass",
+          "r": "2"
+        },
+        {
+          "s": "S",
+          "e": "m_glass",
+          "r": "3"
+        },
+        {
+          "s": "S",
+          "e": "m_glass",
+          "r": "4"
+        },
+        {
+          "s": "S",
+          "e": "m_glass",
+          "r": "5"
+        },
+        {
+          "s": "S",
+          "e": "m_glass",
+          "r": "6"
+        },
+        {
+          "s": "S",
+          "e": "m_glass",
+          "r": "7"
+        },
+        {
+          "s": "S",
+          "e": "m_glass",
+          "r": "8"
+        },
+        {
+          "s": "S",
+          "e": "m_glass",
+          "r": "9"
+        },
+        {
+          "s": "S",
+          "e": "m_glass",
+          "r": "T"
+        },
+        {
+          "s": "S",
+          "e": "m_glass",
+          "r": "J"
+        },
+        {
+          "s": "S",
+          "e": "m_glass",
+          "r": "Q"
+        },
+        {
+          "s": "S",
+          "e": "m_glass",
+          "r": "K"
+        },
+        {
+          "s": "S",
+          "e": "m_glass",
+          "r": "A"
+        }
+      ],
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "Fragile",
+    "id": "c_fragile_1",
+    "jokers": [
+      {
+        "edition": "negative",
+        "eternal": true,
+        "id": "j_oops"
+      },
+      {
+        "edition": "negative",
+        "eternal": true,
+        "id": "j_oops"
+      }
+    ]
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [],
+      "modifiers": []
+    },
+    "vouchers": [],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "Monolith",
+    "id": "c_monolith_1",
+    "jokers": [
+      {
+        "eternal": true,
+        "id": "j_obelisk"
+      },
+      {
+        "edition": "negative",
+        "eternal": true,
+        "id": "j_marble"
+      }
+    ]
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [
+        {
+          "id": "v_grabber"
+        },
+        {
+          "id": "v_nacho_tong"
+        },
+        {
+          "id": "j_burglar"
+        }
+      ],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [],
+      "modifiers": [
+        {
+          "value": 2,
+          "id": "hands"
+        },
+        {
+          "value": 2,
+          "id": "discards"
+        },
+        {
+          "value": 4,
+          "id": "joker_slots"
+        }
+      ]
+    },
+    "vouchers": [
+      {
+        "id": "v_planet_merchant"
+      },
+      {
+        "id": "v_planet_tycoon"
+      }
+    ],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "Blast Off",
+    "id": "c_blast_off_1",
+    "jokers": [
+      {
+        "eternal": true,
+        "id": "j_constellation"
+      },
+      {
+        "eternal": true,
+        "id": "j_rocket"
+      }
+    ]
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [
+        {
+          "id": "j_juggler"
+        },
+        {
+          "id": "j_troubadour"
+        },
+        {
+          "id": "j_turtle_bean"
+        }
+      ],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [],
+      "modifiers": [
+        {
+          "value": 5,
+          "id": "hand_size"
+        },
+        {
+          "value": 7,
+          "id": "joker_slots"
+        },
+        {
+          "value": 6,
+          "id": "discards"
+        }
+      ]
+    },
+    "vouchers": [],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "Five-Card Draw",
+    "id": "c_five_card_1",
+    "jokers": [
+      {
+        "id": "j_card_sharp"
+      },
+      {
+        "id": "j_joker"
+      }
+    ]
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [
+        {
+          "id": "v_grabber"
+        },
+        {
+          "id": "v_nacho_tong"
+        },
+        {
+          "id": "j_burglar"
+        }
+      ],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [
+        {
+          "value": 1,
+          "id": "discard_cost"
+        }
+      ],
+      "modifiers": [
+        {
+          "value": 1,
+          "id": "hands"
+        },
+        {
+          "value": 6,
+          "id": "discards"
+        },
+        {
+          "value": 10,
+          "id": "dollars"
+        }
+      ]
+    },
+    "vouchers": [],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "Golden Needle",
+    "id": "c_golden_needle_1",
+    "jokers": [
+      {
+        "id": "j_credit_card"
+      }
+    ]
+  },
+  {
+    "restrictions": {
+      "banned_tags": [],
+      "banned_cards": [],
+      "banned_other": []
+    },
+    "rules": {
+      "custom": [
+        {
+          "value": "Small",
+          "id": "no_reward_specific"
+        },
+        {
+          "value": "Big",
+          "id": "no_reward_specific"
+        }
+      ],
+      "modifiers": [
+        {
+          "value": 3,
+          "id": "joker_slots"
+        }
+      ]
+    },
+    "vouchers": [],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "Cruelty",
+    "id": "c_cruelty_1",
+    "jokers": []
+  },
+  {
+    "restrictions": {
+      "banned_tags": [
+        {
+          "id": "tag_rare"
+        },
+        {
+          "id": "tag_uncommon"
+        },
+        {
+          "id": "tag_holo"
+        },
+        {
+          "id": "tag_polychrome"
+        },
+        {
+          "id": "tag_negative"
+        },
+        {
+          "id": "tag_foil"
+        },
+        {
+          "id": "tag_buffoon"
+        },
+        {
+          "id": "tag_top_up"
+        }
+      ],
+      "banned_cards": [
+        {
+          "id": "c_judgement"
+        },
+        {
+          "id": "c_wraith"
+        },
+        {
+          "id": "c_soul"
+        },
+        {
+          "id": "v_antimatter"
+        },
+        {
+          "ids": [
+            "p_buffoon_normal_1",
+            "p_buffoon_normal_2",
+            "p_buffoon_jumbo_1",
+            "p_buffoon_mega_1"
+          ],
+          "id": "p_buffoon_normal_1"
+        }
+      ],
+      "banned_other": [
+        {
+          "type": "blind",
+          "id": "bl_final_acorn"
+        },
+        {
+          "type": "blind",
+          "id": "bl_final_heart"
+        },
+        {
+          "type": "blind",
+          "id": "bl_final_leaf"
+        }
+      ]
+    },
+    "rules": {
+      "custom": [
+        {
+          "id": "no_shop_jokers"
+        }
+      ],
+      "modifiers": [
+        {
+          "value": 0,
+          "id": "joker_slots"
+        }
+      ]
+    },
+    "vouchers": [],
+    "deck": {
+      "type": "Challenge Deck"
+    },
+    "consumeables": [],
+    "name": "Jokerless",
+    "id": "c_jokerless_1",
+    "jokers": []
+  }
+]
