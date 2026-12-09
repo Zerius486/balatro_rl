@@ -15,35 +15,35 @@
 | --- | --- |
 | `crates/balatro_core/data/boss_golden.json` | `6c8ab373d22cd91412905eafa6345d55b4c64d0412129ce696804af04cfa0966` |
 | `crates/balatro_core/data/challenges.json` | `ac8befa55d24222ee61ef215c756fb84b709c491425943ba0a95f9658c07035d` |
-| `crates/balatro_core/data/consumable_golden.json` | `343e98fb86e947fe31511952d229315104d68c9776a6689d5b4568ffd2a399a8` |
-| `crates/balatro_core/data/content.json` | `7dbd8ea2a3dc0681929576441cb891a2ae55ac870c1e7fdf89afcd9d0ea1b040` |
+| `crates/balatro_core/data/consumable_golden.json` | `26914a9c3e9c734f59d6df636c46eea02bd49c7d4f3eac94730f933e72ba206d` |
+| `crates/balatro_core/data/content.json` | `5b34b7fc8f5eade7142c310816d7af15f24166292eb5dd8ce24798cd6fd6d7a5` |
 | `crates/balatro_core/data/create_card_golden.json` | `6c610c8480660bc45ab5f4fdbf809b847c5b777e82f9c063bf7fb4e10be9e4c3` |
 | `crates/balatro_core/data/create_card_sequence_golden.json` | `03b82fdc979de52d71c50ecd6f5206afba637f22069bf8c64cd686ce9454338a` |
 | `crates/balatro_core/data/deck_golden.json` | `12ff3b15af757cbcde4763e3674b16da845d4eb3b0a8ff6b298a6553ce1694aa` |
 | `crates/balatro_core/data/joker_golden.json` | `a7f484ccfeb9bc6f94dc51d3b8d33348b90cbee3efdb73669aa701a58ee7cbc8` |
 | `crates/balatro_core/data/joker_state_golden.json` | `9fa5fb722b34f8ab032469c558622a212b4b00e938a825d80f8a13d7c83f489e` |
-| `crates/balatro_core/data/natural_action_golden.json` | `562e90956b6edcca0d1720cbb210fc879ad8a5ac69bce9930789d90404097817` |
-| `crates/balatro_core/data/natural_extended_golden.json` | `28cfd55c0207d673624f4c8dd34da5982f8dee46f1de8be94599d544b869a4a5` |
-| `crates/balatro_core/data/natural_run_golden.json` | `0fa49b4f145b073fb6d2e5bf13cbeb8babb6f9f0015dc0bc26721cbf651116e7` |
-| `crates/balatro_core/data/natural_targeted_golden.json` | `7f65a93917a5b4b9b1e7020effc3581f119b0164f14c0132415f63e34c088d02` |
+| `crates/balatro_core/data/natural_action_golden.json` | `f528f4d82c381d323262357dfe190fd35d5de6b94ff9ee5bda0505623b99384e` |
+| `crates/balatro_core/data/natural_extended_golden.json` | `7daa27e652d044675dd749330d44e3be552fe9a5b612dd8056ff44946f856f44` |
+| `crates/balatro_core/data/natural_run_golden.json` | `2944e2839b30304c253caa4ffb806eb1cf9003d198e18f92e113cabb296e2f35` |
+| `crates/balatro_core/data/natural_targeted_golden.json` | `3ab717c835bb204f0f24a751182b8399daf5696604daed29fe7e1969d64db3e1` |
 | `crates/balatro_core/data/playing_card_golden.json` | `7a75fec7a8c4568a15041f0faf80cbd09440c66112b99ebb0878ad3bec9d90bf` |
 | `crates/balatro_core/data/poker_golden.json` | `9728b91200dff850848267daee57bc417d31675ef9274f2bc8b555f3f57f3bb9` |
 | `crates/balatro_core/data/rng_golden.json` | `4d00c04875e48038c16a04465d42068ff2c0b496842834982962d38f1600995c` |
-| `crates/balatro_core/data/run_boss_golden.json` | `d7b066c6fd3c68d989e06b1b97739410a5a9a88332dcdbaf00cf3247fc9134b1` |
-| `crates/balatro_core/data/run_buy_golden.json` | `7e9ecca5a6db006ae8a6072667c61435190b1962a2a738929d4191e5e3067d55` |
-| `crates/balatro_core/data/run_discard_golden.json` | `f2b2064517208a15396b2167df30de888b3ab9a47f6bcfa4b234ce092e2f929a` |
-| `crates/balatro_core/data/run_init_golden.json` | `be2117ca6fdf0869f5a4281d8097390ce054898fa919d83d21404f93e804089b` |
-| `crates/balatro_core/data/run_pack_golden.json` | `386277fd42ebc629686d7c5bd782c80a96601d34b494b2b6e119e54555cd6991` |
-| `crates/balatro_core/data/run_packskip_golden.json` | `694ea488b7eb8ccdc010e2248757a2857f0be5ad0f04e1410ecb9acb7e8f3b95` |
-| `crates/balatro_core/data/run_play_golden.json` | `8d3de9e65a29b0b39e2664a39330ae53278e551ff5d40b0ce09ac520a5bdc9ec` |
-| `crates/balatro_core/data/run_reroll_golden.json` | `f77ad762cf49f59b0dccb3ff09172e4120ae67e80fe5c2d6eb4e6ca05d0d31b7` |
-| `crates/balatro_core/data/run_round_golden.json` | `b98e5b4e86f75d327ec4ebb0a436331fa895b27ac4672ff445ab5730d96dcd31` |
-| `crates/balatro_core/data/run_shop_golden.json` | `b9349f3ec831e672f44159c5fc0750682f3db7312375f20677312203e59c017f` |
-| `crates/balatro_core/data/run_skip_golden.json` | `1b3a55f5250ba193402e42d440a049e54aaa02d3eff8deb67f303da200140f1a` |
-| `crates/balatro_core/data/run_voucher_golden.json` | `9bf9b02f5e5ba404d5190d9ed6283c74018f728fd3255d31a5408139582f9d0a` |
-| `crates/balatro_core/data/shop_rng_golden.json` | `48e130b5e6dac4be639dfa338ced126f54d31b027ac4368adbb09b975c866bc7` |
-| `crates/balatro_core/data/tag_golden.json` | `9e565911e5ff7f16cdc07de591426aa511d98d1f9e62ee11be594ec301bb05f4` |
-| `crates/balatro_core/data/voucher_golden.json` | `97d8a2136c70206e9a661a3cc04fc86f0780fe78d72701a3752c4e4ec33cd26d` |
+| `crates/balatro_core/data/run_boss_golden.json` | `92f3e4acefd3d8d44c516d59126d6f438b2df5f8b65189851098b012ad2429f8` |
+| `crates/balatro_core/data/run_buy_golden.json` | `2cdd831ee24073b4d901d185f439f169f72160789ae7288813f6f336af38b456` |
+| `crates/balatro_core/data/run_discard_golden.json` | `3c5ce2c31977847d53be71e210daa4483123eb85d6aba4b17ac0e4fea32635b8` |
+| `crates/balatro_core/data/run_init_golden.json` | `8fe86c95a999314fd5ed198e8005a311ef2d53ce1132f9f258dd0b96d3f96aae` |
+| `crates/balatro_core/data/run_pack_golden.json` | `d1e3ee980c377ca7e8198af768fd5513ff5d4f4b1d5c032d533e2b62c0d3dcb0` |
+| `crates/balatro_core/data/run_packskip_golden.json` | `8ce625ee934ca966f0a2676089d1fa9aac734f8d27667804518abea42624ebd6` |
+| `crates/balatro_core/data/run_play_golden.json` | `9b97595c17f6b2180e2aabff98f3f985c60abf701eec968443e9badff43773f1` |
+| `crates/balatro_core/data/run_reroll_golden.json` | `306e74e3d51376233f7590964ed7503b9821184fb39974febeaee45d374a396b` |
+| `crates/balatro_core/data/run_round_golden.json` | `af2bc02a67c515fad4dfd8fcbea9f14ebd4771392a2b83d76878b98bfa7e6471` |
+| `crates/balatro_core/data/run_shop_golden.json` | `617fa095edcc4ae459a4299db1b1445e995761d3d38c9777055f0e95e86c95eb` |
+| `crates/balatro_core/data/run_skip_golden.json` | `d5d7e215ce31d14e1709d399c3e306f7e29f1379c3c2c01183604edd14a9c0be` |
+| `crates/balatro_core/data/run_voucher_golden.json` | `91c96fba0a00a3b6581f15c39dc5f7f79e2d2e89a84916c8b4360cf4f256ee91` |
+| `crates/balatro_core/data/shop_rng_golden.json` | `93acdf0c049aa5f8badde56596ee4aa747e689a6e9296e72d683db257817d836` |
+| `crates/balatro_core/data/tag_golden.json` | `7d5a6837f7fd77a609b5206ca8c60e53e8b5d071c2b721be3dc0c564566cdbf1` |
+| `crates/balatro_core/data/voucher_golden.json` | `1464146653da9fc4e9daed96edf1b6e4ea4aeb909c776ea540e687529591df40` |
 
 ## Reproduction
 
@@ -72,12 +72,10 @@ RNG primitive equivalence is covered by committed golden vectors. A scripted hea
 
 ## Known differences and limits
 
-1. The official Lua runtime is executed by a scripted headless oracle for initialization, round start, discard, play, skip/Tag, shop creation, reroll, purchase, Booster opening/skipping, targeted Booster consumable selection/cancellation/confirmation, Voucher redemption, Boss completion, next-Ante transition, and deterministic natural runs through terminal states, including consumable use, Joker selling, repeated rerolls, and Ante 2; every possible full-run frame and every rare interaction still need equivalent integrated coverage.
-2. Shop rarity, Edition, sticker generation, weighted Booster selection, unavailable-pool resampling, Soul/Black Hole creation, Standard Pack cards, Illusion shop cards, and Showman/used-Joker pool tracking have Lua golden vectors; integrated full-run call order is still being audited.
-3. Stateful Jokers, Blueprint/Brainstorm copy chains, retriggers, Oops! All 6s, and Boss hidden-card presentation are covered by focused rule tests, a 52-Joker scoring oracle, a 46-case state/copy/retrigger oracle, and a 191-case Boss oracle, but not by complete official-run replay.
-4. `Playing`-phase consumable usage, `Playing`-phase Joker selling, consumable selling, and Joker/hand reordering are not yet exposed.
-5. Challenge mode includes the 20 official challenge definitions and custom rules, but not daily-challenge UI/scheduling.
-6. The project intentionally excludes UI, audio, commercial assets, official save manipulation, and Mod API support.
+1. The official Lua runtime is executed by a scripted headless oracle covering initialization, round start, discard, play, skip/Tag, shop creation, reroll, purchase, Booster opening/skipping, targeted Booster consumable selection/cancellation/confirmation, Voucher redemption, Boss completion, next-Ante transition, and deterministic natural runs through terminal states (including Ante 2, pool gates, and passive Joker discovery). Complete exhaustive replay of every possible late-game Joker/Boss permutation remains an ongoing verification boundary rather than a formal proof.
+2. All standard player actions — including `Playing`-phase consumable usage and Joker/consumable selling, `buy_and_use`, Joker reordering (respecting pinned Jokers), hand reordering/sorting, Boss rerolling, and Ante 8 Win -> Endless transition — are implemented in `balatro_core` and exposed through `balatro_py`.
+3. Challenge mode implements all 20 official challenge definitions, custom rules, banned blinds, banned tags, and banned cards/boosters, excluding daily-challenge UI/scheduling.
+4. The project intentionally excludes UI, audio, commercial assets, official save manipulation, and Mod API support.
 
 ## Compatibility policy
 

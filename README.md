@@ -6,11 +6,11 @@ Rust 负责完整规则状态机、计分、双后端 RNG 与官方 Lua 差分�
 
 ## 已实现
 
-- 150 Joker、52 消耗品、32 Voucher、15 Deck、24 Tag、28 Boss、15 Booster。
-- 13 种牌型、增强、Edition、Seal、贴纸、重触发与 8 种 Stake。
-- 标准局、20 个官方挑战、Endless、商店、补充包（含目标选择）、Tag、Voucher 与 Boss 流程。
+- 完整 Balatro `1.0.1o` 游戏内容：150 Joker、52 消耗品、32 Voucher、15 Deck、24 Tag、28 Boss（含 5 个 Ante 8 Showdown Boss）、15 Booster、8 Stake、20 个官方挑战与无溢出浮点 Endless 模式。
+- 精确交错计分管线：`context.before` -> 逐张计分牌重触发与牌面触发 Joker -> 逐张留存手牌与 Mime/红蜡封重触发 -> 独立 Joker（Foil/Holo -> 主效果 -> Baseball -> Polychrome）-> 叠加 Observatory -> Plasma Deck / `chips_dollar_cap` -> 计分后 Glass 破碎与 Sixth Sense 销毁。
+- 完整玩家动作集：出牌、弃牌、选盲/跳盲、重摇 Boss、任意背包阶段使用/出售消耗品与出售 Joker、商店购买/即买即用（`buy_and_use`）/重摇、补充包开包/选目标/跳过、Joker 与手牌重排（`move_joker`/`move_hand_card`/`sort_hand`）、通关 Ante 8 进入 Endless（`enter_endless`）。
 - JSON 状态序列化/反序列化、确定性回放与状态哈希。
-- 原生 `xoshiro256**` 与 LuaJIT/Balatro 兼容双 RNG 后端，以及 31 份官方 `1.0.1o` Lua 逐帧差分黄金向量。
+- 原生 `xoshiro256**` 与 LuaJIT/Balatro 兼容双 RNG 后端，以及 31 份基于本机 `1.0.1o` 官方 Lua 运行时生成的差分黄金向量。
 
 ## 快速开始
 
@@ -64,7 +64,6 @@ uv run --with lupa python tools/lua_run_oracle.py \
 
 ## 当前边界
 
-- 当前版本（`v0.1.0`）仅包含纯无界面模拟器，不包含 RL 训练栈或并行批量环境。
-- 罕见 Joker 复制链、贴纸组合和极端触发顺序仍需继续审计。
-- 尚未开放 `Playing` 阶段直接使用消耗品 / 出售 Joker，也尚未提供 Joker 与手牌排序、出售消耗品接口。
+- 当前版本（`v1.0.0`）聚焦纯无界面完整游戏规则模拟器，不包含 RL 训练栈、策略网络或并行批量环境。
+- 不包含图形界面、音频、商业素材、官方存档读写或 Mod API。
 - 默认 `native` RNG 用于高性能模拟；官方种子回放请使用 `balatro_compat`。
