@@ -119,6 +119,10 @@ fn joker_scoring_matches_balatro_lua_golden_vectors() {
                 .all(|card| matches!(card.suit, Suit::Spades | Suit::Clubs)),
             all_cards_hearts: held.iter().all(|card| card.suit == Suit::Hearts),
             pareidolia: false,
+            smeared: false,
+            starting_deck_size: 52,
+            round_discards_used: 0,
+            played_is_most_played: false,
             retrigger_counts: [1; 5],
             first_hand: false,
             last_hand: false,
@@ -128,10 +132,10 @@ fn joker_scoring_matches_balatro_lua_golden_vectors() {
         let jokers = [Joker::new(kind)];
         let mut rng = RunRng::new_balatro("JOKERORACLE");
         apply_jokers_with_context(&mut score, &cards, &jokers, &context, &mut rng);
-        let expected_chips = base_chips + case.chips;
+        let expected_chips = base_chips + case.chips as f64;
         let expected_mult = (base_mult + case.mult) * case.xmult;
         assert!(
-            (score.total_chips as f64 - expected_chips as f64).abs() < 1e-9,
+            (score.total_chips - expected_chips).abs() < 1e-9,
             "case {index} {} chips: {} != {expected_chips}",
             case.joker,
             score.total_chips

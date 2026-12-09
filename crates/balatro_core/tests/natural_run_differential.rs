@@ -60,7 +60,7 @@ fn snapshot(run: &RunState) -> Value {
         "hands_left": run.hands_left,
         "discards_left": run.discards_left,
         "chips": run.round_score as i64,
-        "target": run.target_score,
+        "target": run.target_score as i64,
         "deck": cards(&run.deck.cards),
         "hand": cards(&run.hand),
         "discard": cards(&run.discard_pile),

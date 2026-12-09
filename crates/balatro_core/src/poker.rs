@@ -47,6 +47,15 @@ impl PokerHand {
         self as u8
     }
 
+    /// Balatro 1.0.1o 中 Royal Flush 与 Straight Flush 共享牌型等级、打出次数与星球升级。
+    pub fn canonical(self) -> Self {
+        if self == PokerHand::RoyalFlush {
+            PokerHand::StraightFlush
+        } else {
+            self
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             PokerHand::HighCard => "High Card",
@@ -143,12 +152,16 @@ impl HandLevels {
     }
 
     pub fn level(&self, hand: PokerHand) -> u32 {
-        self.levels[hand.index() as usize]
+        self.levels[hand.canonical().index() as usize]
     }
 
     pub fn set_level(&mut self, hand: PokerHand, level: u32) {
         assert!(level >= 1, "hand level must be at least 1");
-        self.levels[hand.index() as usize] = level;
+        let canonical = hand.canonical();
+        self.levels[canonical.index() as usize] = level;
+        if canonical == PokerHand::StraightFlush {
+            self.levels[PokerHand::RoyalFlush.index() as usize] = level;
+        }
     }
 
     pub fn level_up(&mut self, hand: PokerHand) -> u32 {
@@ -188,7 +201,9 @@ pub struct PokerRules {
 }
 
 pub fn is_face_card(card: Card, rules: PokerRules) -> bool {
-    rules.pareidolia || matches!(card.rank, Rank::Jack | Rank::Queen | Rank::King)
+    rules.pareidolia
+        || (card.enhancement != Enhancement::Stone
+            && matches!(card.rank, Rank::Jack | Rank::Queen | Rank::King))
 }
 
 fn is_stone(card: Card) -> bool {
@@ -196,7 +211,7 @@ fn is_stone(card: Card) -> bool {
 }
 
 fn is_wild(card: Card) -> bool {
-    card.enhancement == Enhancement::Wild
+    card.enhancement == Enhancement::Wild && !card.debuffed
 }
 
 fn suits_match(a: crate::cards::Suit, b: crate::cards::Suit, rules: PokerRules) -> bool {
@@ -214,155 +229,83 @@ fn suits_match(a: crate::cards::Suit, b: crate::cards::Suit, rules: PokerRules) 
         )
 }
 
-fn is_flush(cards: &[Card], rules: PokerRules) -> bool {
-    if cards.len() < 4 || (cards.len() == 4 && !rules.four_fingers) {
-        return false;
+fn find_flush(cards: &[Card], base_indices: &[usize], rules: PokerRules) -> Vec<usize> {
+    let needed = if rules.four_fingers { 4 } else { 5 };
+    if base_indices.len() < needed {
+        return Vec::new();
     }
-    (0..4).any(|suit_index| {
-        cards.iter().all(|card| {
-            is_wild(*card)
-                || suits_match(
-                    card.suit,
-                    crate::cards::Suit::from_index(suit_index as u8).unwrap(),
-                    rules,
-                )
-        })
-    })
-}
-
-fn straight_high_rank(ranks: &[Rank], rules: PokerRules) -> Option<Rank> {
-    if ranks.len() < 4 || (ranks.len() == 4 && !rules.four_fingers) {
-        return None;
-    }
-    let mut values: Vec<u8> = ranks.iter().map(|rank| rank.value()).collect();
-    values.sort_unstable();
-    if ranks.len() == 5 && values == [2, 3, 4, 5, 14] {
-        return Some(Rank::Five);
-    }
-    if ranks.len() == 4 && values == [2, 3, 4, 14] {
-        return Some(Rank::Five);
-    }
-    let maximum_gap = if rules.shortcut { 2 } else { 1 };
-    if values
-        .windows(2)
-        .all(|pair| pair[1] - pair[0] <= maximum_gap)
-    {
-        return Rank::from_value(*values.last().unwrap());
-    }
-    None
-}
-
-fn evaluate_standard(cards: &[Card], indices: &[usize], rules: PokerRules) -> HandAnalysis {
-    let mut counts = [0_u8; 15];
-    for index in indices {
-        counts[cards[*index].rank.value() as usize] += 1;
-    }
-
-    let selected: Vec<Card> = indices.iter().map(|index| cards[*index]).collect();
-    let flush = is_flush(&selected, rules);
-    let mut ranks: Vec<Rank> = Rank::ALL
-        .into_iter()
-        .filter(|rank| counts[rank.value() as usize] > 0)
-        .collect();
-    ranks.sort_unstable_by(|a, b| {
-        counts[b.value() as usize]
-            .cmp(&counts[a.value() as usize])
-            .then_with(|| b.cmp(a))
-    });
-
-    let can_be_straight_or_flush =
-        selected.len() == 5 || (selected.len() == 4 && rules.four_fingers);
-    let hand = if selected.len() == 5 && counts[selected[0].rank.value() as usize] == 5 {
-        if flush {
-            PokerHand::FlushFive
-        } else {
-            PokerHand::FiveOfAKind
-        }
-    } else if selected.len() == 5
-        && counts[ranks[0].value() as usize] == 3
-        && counts[ranks[1].value() as usize] == 2
-    {
-        if flush {
-            PokerHand::FlushHouse
-        } else {
-            PokerHand::FullHouse
-        }
-    } else if counts[ranks[0].value() as usize] == 4 {
-        PokerHand::FourOfAKind
-    } else if can_be_straight_or_flush {
-        if ranks.len() == selected.len() {
-            if let Some(high) = straight_high_rank(&ranks, rules) {
-                if flush {
-                    if selected.len() == 5 && high == Rank::Ace && ranks.contains(&Rank::Ten) {
-                        PokerHand::RoyalFlush
-                    } else {
-                        PokerHand::StraightFlush
-                    }
-                } else {
-                    PokerHand::Straight
-                }
-            } else if flush {
-                PokerHand::Flush
-            } else {
-                PokerHand::HighCard
-            }
-        } else if flush {
-            PokerHand::Flush
-        } else if counts[ranks[0].value() as usize] == 3 {
-            PokerHand::ThreeOfAKind
-        } else if counts[ranks[0].value() as usize] == 2 && counts[ranks[1].value() as usize] == 2 {
-            PokerHand::TwoPair
-        } else if counts[ranks[0].value() as usize] == 2 {
-            PokerHand::Pair
-        } else {
-            PokerHand::HighCard
-        }
-    } else if counts[ranks[0].value() as usize] == 3 {
-        PokerHand::ThreeOfAKind
-    } else if ranks.len() >= 2
-        && counts[ranks[0].value() as usize] == 2
-        && counts[ranks[1].value() as usize] == 2
-    {
-        PokerHand::TwoPair
-    } else if counts[ranks[0].value() as usize] == 2 {
-        PokerHand::Pair
-    } else {
-        PokerHand::HighCard
-    };
-
-    let scoring_indices = match hand {
-        PokerHand::HighCard => {
-            let highest = indices
-                .iter()
-                .copied()
-                .max_by_key(|index| cards[*index].rank)
-                .unwrap();
-            vec![highest]
-        }
-        PokerHand::Pair | PokerHand::ThreeOfAKind | PokerHand::FourOfAKind => {
-            let count = match hand {
-                PokerHand::Pair => 2,
-                PokerHand::ThreeOfAKind => 3,
-                _ => 4,
-            };
-            indices
-                .iter()
-                .copied()
-                .filter(|index| counts[cards[*index].rank.value() as usize] == count)
-                .collect()
-        }
-        PokerHand::TwoPair => indices
+    let mut best: Vec<usize> = Vec::new();
+    for suit in crate::cards::Suit::ALL {
+        let matched: Vec<usize> = base_indices
             .iter()
             .copied()
-            .filter(|index| counts[cards[*index].rank.value() as usize] >= 2)
-            .collect(),
-        _ => indices.to_vec(),
+            .filter(|index| {
+                let card = cards[*index];
+                is_wild(card) || suits_match(card.suit, suit, rules)
+            })
+            .collect();
+        if matched.len() >= needed && matched.len() > best.len() {
+            best = matched;
+        }
+    }
+    best
+}
+
+fn find_straight(cards: &[Card], base_indices: &[usize], rules: PokerRules) -> Vec<usize> {
+    let needed = if rules.four_fingers { 4 } else { 5 };
+    if base_indices.len() < needed {
+        return Vec::new();
+    }
+    let max_gap = if rules.shortcut { 2 } else { 1 };
+
+    let search = |ace_low: bool| -> Option<Vec<u8>> {
+        let mut unique: Vec<u8> = base_indices
+            .iter()
+            .map(|index| {
+                let v = cards[*index].rank.value();
+                if ace_low && v == 14 { 1 } else { v }
+            })
+            .collect();
+        unique.sort_unstable();
+        unique.dedup();
+        if unique.len() < needed {
+            return None;
+        }
+        // Sort descending to prefer the highest valid straight run.
+        unique.reverse();
+        let mut run = vec![unique[0]];
+        for &val in &unique[1..] {
+            let prev = *run.last().unwrap();
+            if prev - val <= max_gap {
+                run.push(val);
+            } else {
+                if run.len() >= needed {
+                    return Some(run);
+                }
+                run.clear();
+                run.push(val);
+            }
+        }
+        if run.len() >= needed { Some(run) } else { None }
     };
 
-    HandAnalysis {
-        hand,
-        scoring_indices,
-    }
+    let (chosen, ace_low) = if let Some(run) = search(false) {
+        (run, false)
+    } else if let Some(run) = search(true) {
+        (run, true)
+    } else {
+        return Vec::new();
+    };
+
+    base_indices
+        .iter()
+        .copied()
+        .filter(|index| {
+            let v = cards[*index].rank.value();
+            let mapped = if ace_low && v == 14 { 1 } else { v };
+            chosen.contains(&mapped)
+        })
+        .collect()
 }
 
 /// 使用默认 Balatro 规则评估牌型。
@@ -397,24 +340,104 @@ pub fn evaluate_with_rules(cards: &[Card], rules: PokerRules) -> HandAnalysis {
         };
     }
 
-    let mut best = evaluate_standard(cards, &base_indices, rules);
-    if rules.four_fingers && base_indices.len() == 5 {
-        for skip in 0..base_indices.len() {
-            let subset: Vec<usize> = base_indices
-                .iter()
-                .copied()
-                .enumerate()
-                .filter(|(index, _)| *index != skip)
-                .map(|(_, card_index)| card_index)
-                .collect();
-            let candidate = evaluate_standard(cards, &subset, rules);
-            if candidate.hand > best.hand {
-                best = candidate;
-            }
-        }
+    let mut counts = [0_u8; 15];
+    for &index in &base_indices {
+        counts[cards[index].rank.value() as usize] += 1;
     }
+    let mut ranks: Vec<Rank> = Rank::ALL
+        .into_iter()
+        .filter(|rank| counts[rank.value() as usize] > 0)
+        .collect();
+    ranks.sort_unstable_by(|a, b| {
+        counts[b.value() as usize]
+            .cmp(&counts[a.value() as usize])
+            .then_with(|| b.cmp(a))
+    });
 
-    let mut scoring_indices = best.scoring_indices;
+    let top_count = counts[ranks[0].value() as usize];
+    let second_count = ranks
+        .get(1)
+        .map(|rank| counts[rank.value() as usize])
+        .unwrap_or(0);
+    let flush = find_flush(cards, &base_indices, rules);
+    let straight = find_straight(cards, &base_indices, rules);
+
+    let has_five = top_count == 5;
+    let has_full_house = top_count >= 3 && second_count >= 2;
+    let has_four = top_count >= 4;
+    let has_three = top_count >= 3;
+    let has_two_pair = top_count >= 2 && second_count >= 2;
+    let has_pair = top_count >= 2;
+
+    let (hand, mut scoring_indices) = if has_five && !flush.is_empty() {
+        (PokerHand::FlushFive, base_indices.clone())
+    } else if has_full_house && !flush.is_empty() {
+        (PokerHand::FlushHouse, base_indices.clone())
+    } else if has_five {
+        (PokerHand::FiveOfAKind, base_indices.clone())
+    } else if !straight.is_empty() && !flush.is_empty() {
+        let mut combined = straight.clone();
+        combined.extend(flush.iter().copied());
+        combined.sort_unstable();
+        combined.dedup();
+        let is_royal = straight
+            .iter()
+            .all(|index| cards[*index].rank.value() >= 10)
+            && straight.iter().any(|index| cards[*index].rank == Rank::Ace);
+        let hand = if is_royal {
+            PokerHand::RoyalFlush
+        } else {
+            PokerHand::StraightFlush
+        };
+        (hand, combined)
+    } else if has_four {
+        let r = ranks[0];
+        let scored = base_indices
+            .iter()
+            .copied()
+            .filter(|index| cards[*index].rank == r)
+            .collect();
+        (PokerHand::FourOfAKind, scored)
+    } else if has_full_house {
+        (PokerHand::FullHouse, base_indices.clone())
+    } else if !flush.is_empty() {
+        (PokerHand::Flush, flush)
+    } else if !straight.is_empty() {
+        (PokerHand::Straight, straight)
+    } else if has_three {
+        let r = ranks[0];
+        let scored = base_indices
+            .iter()
+            .copied()
+            .filter(|index| cards[*index].rank == r)
+            .collect();
+        (PokerHand::ThreeOfAKind, scored)
+    } else if has_two_pair {
+        let r0 = ranks[0];
+        let r1 = ranks[1];
+        let scored = base_indices
+            .iter()
+            .copied()
+            .filter(|index| cards[*index].rank == r0 || cards[*index].rank == r1)
+            .collect();
+        (PokerHand::TwoPair, scored)
+    } else if has_pair {
+        let r = ranks[0];
+        let scored = base_indices
+            .iter()
+            .copied()
+            .filter(|index| cards[*index].rank == r)
+            .collect();
+        (PokerHand::Pair, scored)
+    } else {
+        let highest = base_indices
+            .iter()
+            .copied()
+            .max_by_key(|index| cards[*index].rank)
+            .unwrap();
+        (PokerHand::HighCard, vec![highest])
+    };
+
     scoring_indices.extend(stone_indices);
     if rules.splash {
         scoring_indices = (0..cards.len()).collect();
@@ -424,7 +447,7 @@ pub fn evaluate_with_rules(cards: &[Card], rules: PokerRules) -> HandAnalysis {
     }
 
     HandAnalysis {
-        hand: best.hand,
+        hand,
         scoring_indices,
     }
 }

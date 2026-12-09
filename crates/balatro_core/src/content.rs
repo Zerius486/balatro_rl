@@ -127,6 +127,17 @@ pub enum Edition {
     Negative,
 }
 
+impl Edition {
+    pub const fn extra_cost(self) -> i32 {
+        match self {
+            Edition::None => 0,
+            Edition::Foil => 2,
+            Edition::Holographic => 3,
+            Edition::Polychrome | Edition::Negative => 5,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum Seal {
     #[default]
@@ -155,6 +166,8 @@ pub struct Joker {
     pub sell_bonus: i32,
     pub debuffed: bool,
     pub perishable_left: u8,
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 impl Joker {
@@ -169,6 +182,7 @@ impl Joker {
             sell_bonus: 0,
             debuffed: false,
             perishable_left: 0,
+            pinned: false,
         };
         match kind {
             JokerKind::GrosMichel => joker.state = 15,
@@ -178,14 +192,60 @@ impl Joker {
             JokerKind::IceCream => joker.state = 100,
             JokerKind::TurtleBean => joker.state = 5,
             JokerKind::Selzer => joker.state = 10,
+            JokerKind::LoyaltyCard => joker.state = 5,
             _ => {}
         }
         joker
     }
 
     pub fn sell_value(&self) -> i32 {
-        (self.kind.cost() / 2).max(1) + self.sell_bonus
+        if self.stickers.contains(&Sticker::Rental) {
+            1 + self.sell_bonus
+        } else {
+            ((self.kind.cost() + self.edition.extra_cost()) / 2).max(1) + self.sell_bonus
+        }
     }
+}
+
+pub fn joker_eternal_compat(kind: JokerKind) -> bool {
+    !matches!(
+        kind,
+        JokerKind::GrosMichel
+            | JokerKind::IceCream
+            | JokerKind::Cavendish
+            | JokerKind::Luchador
+            | JokerKind::TurtleBean
+            | JokerKind::DietCola
+            | JokerKind::Popcorn
+            | JokerKind::Ramen
+            | JokerKind::Selzer
+            | JokerKind::MrBones
+            | JokerKind::Invisible
+    )
+}
+
+pub fn joker_perishable_compat(kind: JokerKind) -> bool {
+    !matches!(
+        kind,
+        JokerKind::Ceremonial
+            | JokerKind::RideTheBus
+            | JokerKind::Runner
+            | JokerKind::Constellation
+            | JokerKind::GreenJoker
+            | JokerKind::RedCard
+            | JokerKind::Madness
+            | JokerKind::Square
+            | JokerKind::Vampire
+            | JokerKind::Hologram
+            | JokerKind::Rocket
+            | JokerKind::Obelisk
+            | JokerKind::LuckyCat
+            | JokerKind::Flash
+            | JokerKind::Trousers
+            | JokerKind::Castle
+            | JokerKind::Glass
+            | JokerKind::Wee
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -256,7 +316,7 @@ impl Consumable {
     }
 
     pub fn sell_value(&self) -> i32 {
-        (self.kind.cost() / 2).max(1) + self.sell_bonus
+        ((self.kind.cost() + self.edition.extra_cost()) / 2).max(1) + self.sell_bonus
     }
 }
 
@@ -329,10 +389,14 @@ pub struct JokerContext {
     pub all_cards_black: bool,
     pub all_cards_hearts: bool,
     pub pareidolia: bool,
+    pub smeared: bool,
+    pub starting_deck_size: usize,
+    pub round_discards_used: u32,
     pub retrigger_counts: [usize; 5],
     pub first_hand: bool,
     pub last_hand: bool,
     pub most_played_hand: PokerHand,
+    pub played_is_most_played: bool,
 }
 
 impl Default for JokerContext {
@@ -385,16 +449,54 @@ impl Default for JokerContext {
             all_cards_black: false,
             all_cards_hearts: false,
             pareidolia: false,
+            smeared: false,
+            starting_deck_size: 52,
+            round_discards_used: 0,
             retrigger_counts: [1; 5],
             first_hand: false,
             last_hand: false,
             most_played_hand: PokerHand::HighCard,
+            played_is_most_played: false,
         }
     }
 }
 
-fn is_face(rank: Rank, pareidolia: bool) -> bool {
-    pareidolia || matches!(rank, Rank::Jack | Rank::Queen | Rank::King)
+pub fn card_is_suit(card: Card, suit: Suit, smeared: bool) -> bool {
+    if card.enhancement == Enhancement::Stone {
+        return false;
+    }
+    if card.enhancement == Enhancement::Wild && !card.debuffed {
+        return true;
+    }
+    if card.suit == suit {
+        return true;
+    }
+    smeared
+        && matches!(
+            (card.suit, suit),
+            (Suit::Spades, Suit::Clubs)
+                | (Suit::Clubs, Suit::Spades)
+                | (Suit::Hearts, Suit::Diamonds)
+                | (Suit::Diamonds, Suit::Hearts)
+        )
+}
+
+pub fn card_is_face(card: Card, pareidolia: bool) -> bool {
+    pareidolia
+        || (card.enhancement != Enhancement::Stone
+            && matches!(card.rank, Rank::Jack | Rank::Queen | Rank::King))
+}
+
+pub fn card_is_rank(card: Card, rank: Rank) -> bool {
+    card.enhancement != Enhancement::Stone && card.rank == rank
+}
+
+pub fn card_nominal_value(card: Card) -> u8 {
+    if card.enhancement == Enhancement::Stone {
+        0
+    } else {
+        card.rank.chips() as u8
+    }
 }
 
 fn chance(
@@ -408,7 +510,7 @@ fn chance(
     rng.chance(key, scaled.min(denominator), denominator)
 }
 
-fn hand_contains(hand: PokerHand, target: PokerHand) -> bool {
+pub fn hand_contains(hand: PokerHand, target: PokerHand) -> bool {
     match target {
         PokerHand::Pair => matches!(
             hand,
@@ -417,21 +519,40 @@ fn hand_contains(hand: PokerHand, target: PokerHand) -> bool {
                 | PokerHand::ThreeOfAKind
                 | PokerHand::FullHouse
                 | PokerHand::FourOfAKind
+                | PokerHand::FiveOfAKind
+                | PokerHand::FlushHouse
+                | PokerHand::FlushFive
         ),
         PokerHand::ThreeOfAKind => matches!(
             hand,
-            PokerHand::ThreeOfAKind | PokerHand::FullHouse | PokerHand::FourOfAKind
+            PokerHand::ThreeOfAKind
+                | PokerHand::FullHouse
+                | PokerHand::FourOfAKind
+                | PokerHand::FiveOfAKind
+                | PokerHand::FlushHouse
+                | PokerHand::FlushFive
         ),
-        PokerHand::TwoPair => matches!(hand, PokerHand::TwoPair | PokerHand::FullHouse),
+        PokerHand::TwoPair => matches!(
+            hand,
+            PokerHand::TwoPair | PokerHand::FullHouse | PokerHand::FlushHouse
+        ),
+        PokerHand::FourOfAKind => matches!(
+            hand,
+            PokerHand::FourOfAKind | PokerHand::FiveOfAKind | PokerHand::FlushFive
+        ),
         PokerHand::Straight => matches!(
             hand,
             PokerHand::Straight | PokerHand::StraightFlush | PokerHand::RoyalFlush
         ),
         PokerHand::Flush => matches!(
             hand,
-            PokerHand::Flush | PokerHand::StraightFlush | PokerHand::RoyalFlush
+            PokerHand::Flush
+                | PokerHand::StraightFlush
+                | PokerHand::RoyalFlush
+                | PokerHand::FlushHouse
+                | PokerHand::FlushFive
         ),
-        _ => hand == target,
+        _ => hand.canonical() == target.canonical(),
     }
 }
 
@@ -490,7 +611,7 @@ pub fn apply_jokers_with_context(
     apply_jokers_with_context_depth(score, cards, jokers, context, rng, 0);
 }
 
-fn blueprint_compat(kind: JokerKind) -> bool {
+pub fn blueprint_compat(kind: JokerKind) -> bool {
     !matches!(
         kind,
         JokerKind::FourFingers
@@ -525,7 +646,8 @@ fn blueprint_compat(kind: JokerKind) -> bool {
     )
 }
 
-fn resolve_copy_target(jokers: &[Joker], start: usize) -> Option<usize> {
+/// 解析 Blueprint / Brainstorm 复制链；任意环节被 debuff 或目标不兼容时返回 None。
+pub fn resolve_copy_target(jokers: &[Joker], start: usize) -> Option<usize> {
     let mut current = start;
     let mut visited = Vec::new();
     loop {
@@ -533,7 +655,11 @@ fn resolve_copy_target(jokers: &[Joker], start: usize) -> Option<usize> {
             return None;
         }
         visited.push(current);
-        match jokers.get(current)?.kind {
+        let joker = jokers.get(current)?;
+        if joker.debuffed {
+            return None;
+        }
+        match joker.kind {
             JokerKind::Blueprint => {
                 if current + 1 >= jokers.len() {
                     return None;
@@ -546,8 +672,464 @@ fn resolve_copy_target(jokers: &[Joker], start: usize) -> Option<usize> {
                 }
                 current = 0;
             }
-            _ => return Some(current),
+            kind => {
+                if current != start && !blueprint_compat(kind) {
+                    return None;
+                }
+                return Some(current);
+            }
         }
+    }
+}
+
+/// 逐张计分牌单次触发时执行牌面触发类 Joker（含 Blueprint/Brainstorm 复制）。
+pub struct CardScoreEffects {
+    pub money: i32,
+    pub hiker_chips: i32,
+    pub eight_ball_tarots: usize,
+    pub wee_joker_indices: Vec<usize>,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn apply_on_scored_card_jokers(
+    score: &mut ScoreResult,
+    card: Card,
+    is_first_face: bool,
+    jokers: &[Joker],
+    context: &JokerContext,
+    rng: &mut RunRng,
+) -> CardScoreEffects {
+    let mut fx = CardScoreEffects {
+        money: 0,
+        hiker_chips: 0,
+        eight_ball_tarots: 0,
+        wee_joker_indices: Vec::new(),
+    };
+    if card.debuffed {
+        return fx;
+    }
+    for index in 0..jokers.len() {
+        let Some(target) = resolve_copy_target(jokers, index) else {
+            continue;
+        };
+        let is_copy = target != index;
+        let joker = &jokers[target];
+        match joker.kind {
+            JokerKind::GreedyJoker if card_is_suit(card, Suit::Diamonds, context.smeared) => {
+                score.total_mult += 3.0;
+            }
+            JokerKind::LustyJoker if card_is_suit(card, Suit::Hearts, context.smeared) => {
+                score.total_mult += 3.0;
+            }
+            JokerKind::WrathfulJoker if card_is_suit(card, Suit::Spades, context.smeared) => {
+                score.total_mult += 3.0;
+            }
+            JokerKind::GluttonousJoker if card_is_suit(card, Suit::Clubs, context.smeared) => {
+                score.total_mult += 3.0;
+            }
+            JokerKind::WalkieTalkie
+                if card_is_rank(card, Rank::Four) || card_is_rank(card, Rank::Ten) =>
+            {
+                score.total_chips += 10.0;
+                score.total_mult += 4.0;
+            }
+            JokerKind::Scholar if card_is_rank(card, Rank::Ace) => {
+                score.total_chips += 20.0;
+                score.total_mult += 4.0;
+            }
+            JokerKind::Smiley if card_is_face(card, context.pareidolia) => {
+                score.total_mult += 5.0;
+            }
+            JokerKind::ScaryFace if card_is_face(card, context.pareidolia) => {
+                score.total_chips += 30.0;
+            }
+            JokerKind::Fibonacci
+                if card.enhancement != Enhancement::Stone
+                    && matches!(
+                        card.rank,
+                        Rank::Ace | Rank::Two | Rank::Three | Rank::Five | Rank::Eight
+                    ) =>
+            {
+                score.total_mult += 8.0;
+            }
+            JokerKind::EvenSteven
+                if card.enhancement != Enhancement::Stone
+                    && matches!(
+                        card.rank,
+                        Rank::Two | Rank::Four | Rank::Six | Rank::Eight | Rank::Ten
+                    ) =>
+            {
+                score.total_mult += 4.0;
+            }
+            JokerKind::OddTodd
+                if card.enhancement != Enhancement::Stone
+                    && matches!(
+                        card.rank,
+                        Rank::Ace | Rank::Three | Rank::Five | Rank::Seven | Rank::Nine
+                    ) =>
+            {
+                score.total_chips += 31.0;
+            }
+            JokerKind::Arrowhead if card_is_suit(card, Suit::Spades, context.smeared) => {
+                score.total_chips += 50.0;
+            }
+            JokerKind::OnyxAgate if card_is_suit(card, Suit::Clubs, context.smeared) => {
+                score.total_mult += 7.0;
+            }
+            JokerKind::RoughGem if card_is_suit(card, Suit::Diamonds, context.smeared) => {
+                fx.money += 1;
+            }
+            JokerKind::Ticket if card.enhancement == Enhancement::Gold => {
+                fx.money += 4;
+            }
+            JokerKind::Bloodstone if card_is_suit(card, Suit::Hearts, context.smeared) => {
+                if chance(rng, context, "bloodstone", 1, 2) {
+                    score.total_mult *= 1.5;
+                }
+            }
+            JokerKind::Triboulet
+                if card_is_rank(card, Rank::King) || card_is_rank(card, Rank::Queen) =>
+            {
+                score.total_mult *= 2.0;
+            }
+            JokerKind::Photograph if is_first_face => {
+                score.total_mult *= 2.0;
+            }
+            JokerKind::Ancient => {
+                let suit =
+                    Suit::from_index((joker.state.saturating_sub(1)) as u8).unwrap_or(Suit::Spades);
+                if card_is_suit(card, suit, context.smeared) {
+                    score.total_mult *= 1.5;
+                }
+            }
+            JokerKind::Idol if joker.state > 0 => {
+                let encoded = joker.state - 1;
+                let rank = Rank::from_value((encoded / 4) as u8 + 2);
+                let suit = Suit::from_index((encoded % 4) as u8);
+                if let (Some(rank), Some(suit)) = (rank, suit)
+                    && card_is_rank(card, rank)
+                    && card_is_suit(card, suit, context.smeared)
+                {
+                    score.total_mult *= 2.0;
+                }
+            }
+            JokerKind::Business if card_is_face(card, context.pareidolia) => {
+                if chance(rng, context, "business", 1, 2) {
+                    fx.money += 2;
+                }
+            }
+            JokerKind::Number8Ball if card_is_rank(card, Rank::Eight) => {
+                if chance(rng, context, "8ball", 1, 4) {
+                    fx.eight_ball_tarots += 1;
+                }
+            }
+            JokerKind::Hiker => {
+                fx.hiker_chips += 5;
+            }
+            JokerKind::Wee if !is_copy && card_is_rank(card, Rank::Two) => {
+                fx.wee_joker_indices.push(index);
+            }
+            _ => {}
+        }
+    }
+    fx
+}
+
+/// 逐张留存手牌单次触发时执行留存类 Joker（含 Blueprint/Brainstorm 复制）。
+pub fn apply_held_card_jokers(
+    score: &mut ScoreResult,
+    card: Card,
+    is_raised_fist_card: bool,
+    jokers: &[Joker],
+    context: &JokerContext,
+    rng: &mut RunRng,
+) -> i32 {
+    let mut money = 0;
+    if card.debuffed {
+        return money;
+    }
+    for index in 0..jokers.len() {
+        let Some(target) = resolve_copy_target(jokers, index) else {
+            continue;
+        };
+        let joker = &jokers[target];
+        match joker.kind {
+            JokerKind::Baron if card_is_rank(card, Rank::King) => {
+                score.total_mult *= 1.5;
+            }
+            JokerKind::ShootTheMoon if card_is_rank(card, Rank::Queen) => {
+                score.total_mult += 13.0;
+            }
+            JokerKind::RaisedFist if is_raised_fist_card => {
+                score.total_mult += 2.0 * f64::from(card_nominal_value(card));
+            }
+            JokerKind::ReservedParking
+                if card_is_face(card, context.pareidolia)
+                    && chance(rng, context, "parking", 1, 2) =>
+            {
+                money += 1;
+            }
+            _ => {}
+        }
+    }
+    money
+}
+
+fn flower_pot_matches(score: &ScoreResult, cards: &[Card], smeared: bool) -> bool {
+    let mut suits = [false; 4];
+    let mut wilds = 0_usize;
+    let mut red_count = 0_usize;
+    let mut black_count = 0_usize;
+    for &index in &score.scoring_indices {
+        let card = cards[index];
+        if card.debuffed || card.enhancement == Enhancement::Stone {
+            continue;
+        }
+        if card.enhancement == Enhancement::Wild {
+            wilds += 1;
+        } else if smeared {
+            match card.suit {
+                Suit::Hearts | Suit::Diamonds => red_count += 1,
+                Suit::Spades | Suit::Clubs => black_count += 1,
+            }
+        } else {
+            suits[card.suit.index() as usize] = true;
+        }
+    }
+    if smeared {
+        let need_red = 2_usize.saturating_sub(red_count);
+        let need_black = 2_usize.saturating_sub(black_count);
+        wilds >= need_red + need_black
+    } else {
+        wilds >= suits.iter().filter(|present| !**present).count()
+    }
+}
+
+fn seeing_double_matches(score: &ScoreResult, cards: &[Card], smeared: bool) -> bool {
+    let mut clubs = 0_usize;
+    let mut other = 0_usize;
+    let mut wilds = 0_usize;
+    for &index in &score.scoring_indices {
+        let card = cards[index];
+        if card.debuffed || card.enhancement == Enhancement::Stone {
+            continue;
+        }
+        if card.enhancement == Enhancement::Wild {
+            wilds += 1;
+        } else if smeared {
+            if matches!(card.suit, Suit::Clubs | Suit::Spades) {
+                clubs += 1;
+                other += 1;
+            } else {
+                other += 1;
+            }
+        } else if card.suit == Suit::Clubs {
+            clubs += 1;
+        } else {
+            other += 1;
+        }
+    }
+    if smeared {
+        (clubs > 0 && other > 0) || (wilds >= 1 && (clubs + other + wilds) >= 2)
+    } else {
+        (clubs > 0 && other > 0)
+            || (clubs > 0 && wilds > 0)
+            || (other > 0 && wilds > 0)
+            || wilds >= 2
+    }
+}
+
+/// 独立 Joker 计分阶段（供 RunState::play 精确管线调用）：
+/// 按从左到右顺序：Foil/Holo -> Joker 独立主效果 -> Uncommon 触发 Baseball Card -> Polychrome。
+pub fn apply_independent_jokers(
+    score: &mut ScoreResult,
+    cards: &[Card],
+    jokers: &[Joker],
+    context: &JokerContext,
+    rng: &mut RunRng,
+) {
+    let baseball_count = (0..jokers.len())
+        .filter(|&i| {
+            resolve_copy_target(jokers, i)
+                .is_some_and(|target| jokers[target].kind == JokerKind::Baseball)
+        })
+        .count();
+
+    for (joker_index, raw_joker) in jokers.iter().enumerate() {
+        if raw_joker.debuffed {
+            continue;
+        }
+        match raw_joker.edition {
+            Edition::Foil => score.total_chips += 50.0,
+            Edition::Holographic => score.total_mult += 10.0,
+            _ => {}
+        }
+        if let Some(target) = resolve_copy_target(jokers, joker_index) {
+            let joker = &jokers[target];
+            apply_single_independent_joker(score, cards, jokers, target, joker, context, rng);
+        }
+        if raw_joker.kind.rarity() == Rarity::Uncommon && baseball_count > 0 {
+            score.total_mult *= 1.5_f64.powi(baseball_count as i32);
+        }
+        if raw_joker.edition == Edition::Polychrome {
+            score.total_mult *= 1.5;
+        }
+    }
+    score.recalculate();
+}
+
+fn apply_single_independent_joker(
+    score: &mut ScoreResult,
+    cards: &[Card],
+    jokers: &[Joker],
+    target_index: usize,
+    joker: &Joker,
+    context: &JokerContext,
+    rng: &mut RunRng,
+) {
+    match joker.kind {
+        JokerKind::Joker => score.total_mult += 4.0,
+        JokerKind::Jolly if hand_contains(score.hand, PokerHand::Pair) => score.total_mult += 8.0,
+        JokerKind::Zany if hand_contains(score.hand, PokerHand::ThreeOfAKind) => {
+            score.total_mult += 12.0
+        }
+        JokerKind::Mad if hand_contains(score.hand, PokerHand::TwoPair) => score.total_mult += 10.0,
+        JokerKind::Crazy if hand_contains(score.hand, PokerHand::Straight) => {
+            score.total_mult += 12.0
+        }
+        JokerKind::Droll if hand_contains(score.hand, PokerHand::Flush) => score.total_mult += 10.0,
+        JokerKind::Sly if hand_contains(score.hand, PokerHand::Pair) => score.total_chips += 50.0,
+        JokerKind::Wily if hand_contains(score.hand, PokerHand::ThreeOfAKind) => {
+            score.total_chips += 100.0
+        }
+        JokerKind::Clever if hand_contains(score.hand, PokerHand::TwoPair) => {
+            score.total_chips += 80.0
+        }
+        JokerKind::Devious if hand_contains(score.hand, PokerHand::Straight) => {
+            score.total_chips += 100.0
+        }
+        JokerKind::Crafty if hand_contains(score.hand, PokerHand::Flush) => {
+            score.total_chips += 80.0
+        }
+        JokerKind::Half if cards.len() <= 3 => score.total_mult += 20.0,
+        JokerKind::Banner => score.total_chips += 30.0 * f64::from(context.discards_left),
+        JokerKind::MysticSummit if context.discards_left == 0 => score.total_mult += 15.0,
+        JokerKind::Misprint => score.total_mult += rng.below("misprint", 24) as f64,
+        JokerKind::BlueJoker => score.total_chips += 2.0 * context.deck_len as f64,
+        JokerKind::Abstract => score.total_mult += 3.0 * context.joker_count as f64,
+        JokerKind::Bull => score.total_chips += 2.0 * f64::from(context.money.max(0)),
+        JokerKind::Bootstraps => {
+            score.total_mult += 2.0 * (i64::from(context.money.max(0)) / 5) as f64
+        }
+        JokerKind::Stuntman => score.total_chips += 250.0,
+        JokerKind::Duo if hand_contains(score.hand, PokerHand::Pair) => score.total_mult *= 2.0,
+        JokerKind::Trio if hand_contains(score.hand, PokerHand::ThreeOfAKind) => {
+            score.total_mult *= 3.0
+        }
+        JokerKind::Family if hand_contains(score.hand, PokerHand::FourOfAKind) => {
+            score.total_mult *= 4.0
+        }
+        JokerKind::Order if hand_contains(score.hand, PokerHand::Straight) => {
+            score.total_mult *= 3.0
+        }
+        JokerKind::Tribe if hand_contains(score.hand, PokerHand::Flush) => score.total_mult *= 2.0,
+        JokerKind::Blackboard if context.all_cards_black => score.total_mult *= 3.0,
+        JokerKind::FlowerPot if flower_pot_matches(score, cards, context.smeared) => {
+            score.total_mult *= 3.0
+        }
+        JokerKind::DriversLicense if context.enhanced_cards_in_deck >= 16 => {
+            score.total_mult *= 3.0
+        }
+        JokerKind::SeeingDouble if seeing_double_matches(score, cards, context.smeared) => {
+            score.total_mult *= 2.0
+        }
+        JokerKind::SteelJoker => {
+            score.total_mult *= 1.0 + context.steel_cards_in_deck as f64 * 0.2;
+        }
+        JokerKind::Glass
+        | JokerKind::Hologram
+        | JokerKind::Constellation
+        | JokerKind::Vampire
+        | JokerKind::LuckyCat
+        | JokerKind::Campfire
+        | JokerKind::Ramen
+        | JokerKind::Cavendish
+        | JokerKind::HitTheRoad
+        | JokerKind::Madness
+        | JokerKind::Caino
+        | JokerKind::Yorick => score.total_mult *= joker.x_mult,
+        JokerKind::Throwback => {
+            let x = if joker.x_mult > 1.0 && context.skips == 0 {
+                joker.x_mult
+            } else {
+                1.0 + 0.25 * f64::from(context.skips)
+            };
+            score.total_mult *= x;
+        }
+        JokerKind::Obelisk => {
+            let x = if joker.x_mult > 1.0 {
+                joker.x_mult
+            } else {
+                1.0 + joker.state as f64 * 0.2
+            };
+            score.total_mult *= x;
+        }
+        JokerKind::Stone => {
+            score.total_chips += 25.0 * context.stone_cards_in_deck as f64;
+        }
+        JokerKind::Stencil => {
+            let stencils = jokers
+                .iter()
+                .filter(|other| other.kind == JokerKind::Stencil)
+                .count() as i64;
+            let x = (context.joker_slots as i64 - context.joker_count as i64 + stencils).max(1);
+            score.total_mult *= x as f64;
+        }
+        JokerKind::Popcorn
+        | JokerKind::GreenJoker
+        | JokerKind::RideTheBus
+        | JokerKind::Trousers
+        | JokerKind::RedCard
+        | JokerKind::Flash
+        | JokerKind::GrosMichel
+        | JokerKind::Ceremonial => score.total_mult += joker.state as f64,
+        JokerKind::IceCream
+        | JokerKind::Square
+        | JokerKind::Runner
+        | JokerKind::Wee
+        | JokerKind::Castle => score.total_chips += joker.state as f64,
+        JokerKind::Supernova => score.total_mult += context.current_hand_played_total as f64,
+        JokerKind::FortuneTeller => {
+            let mult = if context.tarots_used > 0 {
+                f64::from(context.tarots_used)
+            } else {
+                joker.state as f64
+            };
+            score.total_mult += mult;
+        }
+        JokerKind::CardSharp if context.hand_repeated => score.total_mult *= 3.0,
+        JokerKind::Acrobat if context.last_hand => score.total_mult *= 3.0,
+        JokerKind::LoyaltyCard => {
+            if joker.state == 0 {
+                score.total_mult *= 4.0;
+            }
+        }
+        JokerKind::Erosion => {
+            let missing = context
+                .starting_deck_size
+                .saturating_sub(context.full_deck_len);
+            score.total_mult += 4.0 * missing as f64;
+        }
+        JokerKind::Swashbuckler => {
+            let value = jokers
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| *index != target_index)
+                .map(|(_, other)| other.sell_value())
+                .sum::<i32>();
+            score.total_mult += f64::from(value);
+        }
+        _ => {}
     }
 }
 
@@ -562,370 +1144,184 @@ fn apply_jokers_with_context_depth(
     if depth >= 8 {
         return;
     }
-    let mut effective_jokers = Vec::with_capacity(jokers.len());
-    for (index, joker) in jokers.iter().enumerate() {
-        if matches!(joker.kind, JokerKind::Blueprint | JokerKind::Brainstorm) {
-            if let Some(target) = resolve_copy_target(jokers, index)
-                && blueprint_compat(jokers[target].kind)
-            {
-                let mut copy = jokers[target].clone();
-                copy.edition = joker.edition;
-                effective_jokers.push(copy);
-            } else {
-                effective_jokers.push(joker.clone());
-            }
-        } else {
-            effective_jokers.push(joker.clone());
-        }
-    }
-    for (joker_index, joker) in effective_jokers.iter().enumerate() {
-        if joker.debuffed {
+    let baseball_count = (0..jokers.len())
+        .filter(|&i| {
+            resolve_copy_target(jokers, i)
+                .is_some_and(|target| jokers[target].kind == JokerKind::Baseball)
+        })
+        .count();
+
+    for (joker_index, raw_joker) in jokers.iter().enumerate() {
+        if raw_joker.debuffed {
             continue;
         }
-        match joker.kind {
-            JokerKind::Joker => score.total_mult += 4.0,
-            JokerKind::GreedyJoker => {
-                score.total_mult += 3.0
-                    * scoring_count(score, cards, context, |card| card.suit == Suit::Diamonds)
-                        as f64;
-            }
-            JokerKind::LustyJoker => {
-                score.total_mult += 3.0
-                    * scoring_count(score, cards, context, |card| card.suit == Suit::Hearts) as f64;
-            }
-            JokerKind::WrathfulJoker => {
-                score.total_mult += 3.0
-                    * scoring_count(score, cards, context, |card| card.suit == Suit::Spades) as f64;
-            }
-            JokerKind::GluttonousJoker => {
-                score.total_mult += 3.0
-                    * scoring_count(score, cards, context, |card| card.suit == Suit::Clubs) as f64;
-            }
-            JokerKind::Jolly if hand_contains(score.hand, PokerHand::Pair) => {
-                score.total_mult += 8.0
-            }
-            JokerKind::Zany if hand_contains(score.hand, PokerHand::ThreeOfAKind) => {
-                score.total_mult += 12.0
-            }
-            JokerKind::Mad if hand_contains(score.hand, PokerHand::TwoPair) => {
-                score.total_mult += 10.0
-            }
-            JokerKind::Crazy if hand_contains(score.hand, PokerHand::Straight) => {
-                score.total_mult += 12.0
-            }
-            JokerKind::Droll if hand_contains(score.hand, PokerHand::Flush) => {
-                score.total_mult += 10.0
-            }
-            JokerKind::Sly if hand_contains(score.hand, PokerHand::Pair) => score.total_chips += 50,
-            JokerKind::Wily if hand_contains(score.hand, PokerHand::ThreeOfAKind) => {
-                score.total_chips += 100
-            }
-            JokerKind::Clever if hand_contains(score.hand, PokerHand::TwoPair) => {
-                score.total_chips += 80
-            }
-            JokerKind::Devious if hand_contains(score.hand, PokerHand::Straight) => {
-                score.total_chips += 100
-            }
-            JokerKind::Crafty if hand_contains(score.hand, PokerHand::Flush) => {
-                score.total_chips += 80
-            }
-            JokerKind::Half if cards.len() <= 3 => score.total_mult += 20.0,
-            JokerKind::Banner => score.total_chips += 30 * i64::from(context.discards_left),
-            JokerKind::MysticSummit if context.discards_left == 0 => score.total_mult += 15.0,
-            JokerKind::Misprint => score.total_mult += rng.below("misprint", 24) as f64,
-            JokerKind::BlueJoker => score.total_chips += 2 * context.deck_len as i64,
-            JokerKind::Abstract => score.total_mult += 3.0 * context.joker_count as f64,
-            JokerKind::Bull => score.total_chips += 2 * i64::from(context.money.max(0) as u32),
-            JokerKind::Bootstraps => {
-                score.total_mult += 2.0 * (i64::from(context.money.max(0) as u32) / 5) as f64
-            }
-            JokerKind::RaisedFist if context.lowest_rank > 0 => {
-                score.total_mult += 2.0 * i64::from(context.lowest_rank) as f64
-            }
-            JokerKind::ShootTheMoon => score.total_mult += 13.0 * context.queens_in_hand as f64,
-            JokerKind::Stuntman => score.total_chips += 250,
-            JokerKind::WalkieTalkie => {
-                let count = scoring_count(score, cards, context, |card| {
-                    matches!(card.rank, Rank::Four | Rank::Ten)
-                });
-                score.total_chips += 10 * count as i64;
-                score.total_mult += 4.0 * count as f64;
-            }
-            JokerKind::Scholar => {
-                let count = scoring_count(score, cards, context, |card| card.rank == Rank::Ace);
-                score.total_chips += 20 * count as i64;
-                score.total_mult += 4.0 * count as f64;
-            }
-            JokerKind::Smiley => {
-                score.total_mult += 5.0
-                    * scoring_count(score, cards, context, |card| {
-                        is_face(card.rank, context.pareidolia)
-                    }) as f64;
-            }
-            JokerKind::ScaryFace => {
-                score.total_chips += 30
-                    * scoring_count(score, cards, context, |card| {
-                        is_face(card.rank, context.pareidolia)
-                    }) as i64;
-            }
-            JokerKind::Fibonacci => {
-                let count = scoring_count(score, cards, context, |card| {
-                    matches!(
-                        card.rank,
-                        Rank::Ace | Rank::Two | Rank::Three | Rank::Five | Rank::Eight
-                    )
-                });
-                score.total_mult += 8.0 * count as f64;
-            }
-            JokerKind::EvenSteven => {
-                let count = scoring_count(score, cards, context, |card| {
-                    matches!(
-                        card.rank,
-                        Rank::Two | Rank::Four | Rank::Six | Rank::Eight | Rank::Ten
-                    )
-                });
-                score.total_mult += 4.0 * count as f64;
-            }
-            JokerKind::OddTodd => {
-                let count = scoring_count(score, cards, context, |card| {
-                    matches!(
-                        card.rank,
-                        Rank::Ace | Rank::Three | Rank::Five | Rank::Seven | Rank::Nine
-                    )
-                });
-                score.total_chips += 31 * count as i64;
-            }
-            JokerKind::Arrowhead => {
-                score.total_chips += 50
-                    * scoring_count(score, cards, context, |card| card.suit == Suit::Spades) as i64;
-            }
-            JokerKind::OnyxAgate => {
-                score.total_mult += 7.0
-                    * scoring_count(score, cards, context, |card| card.suit == Suit::Clubs) as f64;
-            }
-            JokerKind::RoughGem => {}
-            JokerKind::Bloodstone => {
-                let count = scoring_count(score, cards, context, |card| card.suit == Suit::Hearts);
-                for _ in 0..count {
-                    if chance(rng, context, "bloodstone", 1, 2) {
-                        score.total_mult *= 1.5;
-                    }
-                }
-            }
-            JokerKind::Duo if hand_contains(score.hand, PokerHand::Pair) => score.total_mult *= 2.0,
-            JokerKind::Trio if hand_contains(score.hand, PokerHand::ThreeOfAKind) => {
-                score.total_mult *= 3.0
-            }
-            JokerKind::Family if hand_contains(score.hand, PokerHand::FourOfAKind) => {
-                score.total_mult *= 4.0
-            }
-            JokerKind::Order if hand_contains(score.hand, PokerHand::Straight) => {
-                score.total_mult *= 3.0
-            }
-            JokerKind::Tribe if hand_contains(score.hand, PokerHand::Flush) => {
-                score.total_mult *= 2.0
-            }
-            JokerKind::Triboulet => {
-                let count = scoring_count(score, cards, context, |card| {
-                    matches!(card.rank, Rank::King | Rank::Queen)
-                });
-                score.total_mult *= 2.0_f64.powi(count as i32);
-            }
-            JokerKind::Photograph => {
-                if let Some(index) = score
-                    .scoring_indices
-                    .iter()
-                    .find(|index| is_face(cards[**index].rank, context.pareidolia))
-                {
-                    let _ = index;
-                    score.total_mult *= 2.0;
-                }
-            }
-            JokerKind::Blackboard if context.all_cards_black => score.total_mult *= 3.0,
-            JokerKind::FlowerPot => {
-                let mut suits = [false; 4];
-                let mut wilds = 0;
-                for index in &score.scoring_indices {
-                    if cards[*index].enhancement == Enhancement::Wild {
-                        wilds += 1;
-                    } else {
-                        suits[cards[*index].suit.index() as usize] = true;
-                    }
-                }
-                if wilds >= suits.iter().filter(|present| !**present).count() {
-                    score.total_mult *= 3.0;
-                }
-            }
-            JokerKind::DriversLicense if context.enhanced_cards_in_deck >= 16 => {
-                score.total_mult *= 3.0
-            }
-            JokerKind::Baseball => {
-                let uncommon = jokers
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, other)| {
-                        *index != joker_index && other.kind.rarity() == Rarity::Uncommon
-                    })
-                    .count();
-                score.total_mult *= 1.5_f64.powi(uncommon as i32);
-            }
-            JokerKind::Baron => {
-                score.total_mult *= 1.5_f64.powi(context.kings_in_hand as i32);
-            }
-            JokerKind::SeeingDouble => {
-                let has_club = score
-                    .scoring_indices
-                    .iter()
-                    .any(|index| cards[*index].suit == Suit::Clubs);
-                let has_other = score
-                    .scoring_indices
-                    .iter()
-                    .any(|index| cards[*index].suit != Suit::Clubs);
-                if has_club && has_other {
-                    score.total_mult *= 2.0;
-                }
-            }
-            JokerKind::Ancient => {
-                let suit =
-                    Suit::from_index((joker.state.saturating_sub(1)) as u8).unwrap_or(Suit::Spades);
-                let count = scoring_count(score, cards, context, |card| card.suit == suit);
-                score.total_mult *= 1.5_f64.powi(count as i32);
-            }
-            JokerKind::SteelJoker => {
-                score.total_mult *= 1.0 + context.steel_cards_in_deck as f64 * 0.2;
-            }
-            JokerKind::Glass => score.total_mult *= joker.x_mult,
-            JokerKind::Hologram => score.total_mult *= joker.x_mult,
-            JokerKind::Constellation => score.total_mult *= joker.x_mult,
-            JokerKind::Vampire => score.total_mult *= joker.x_mult,
-            JokerKind::LuckyCat => score.total_mult *= joker.x_mult,
-            JokerKind::Stone => {
-                score.total_chips += 25 * context.stone_cards_in_deck as i64;
-            }
-            JokerKind::Ticket => {}
-            JokerKind::Stencil => {
-                let empty = context.joker_slots.saturating_sub(context.joker_count);
-                let stencils = jokers
-                    .iter()
-                    .filter(|other| other.kind == JokerKind::Stencil)
-                    .count();
-                score.total_mult *= (empty + stencils) as f64;
-            }
-            JokerKind::Campfire => score.total_mult *= joker.x_mult,
-            JokerKind::Ramen => score.total_mult *= joker.x_mult,
-            JokerKind::Popcorn => score.total_mult += joker.state as f64,
-            JokerKind::IceCream => score.total_chips += joker.state,
-            JokerKind::GreenJoker => score.total_mult += joker.state as f64,
-            JokerKind::RideTheBus => score.total_mult += joker.state as f64,
-            JokerKind::Trousers => score.total_mult += joker.state as f64,
-            JokerKind::Square => score.total_chips += joker.state,
-            JokerKind::Supernova => score.total_mult += context.current_hand_played_total as f64,
-            JokerKind::RedCard => score.total_mult += joker.state as f64,
-            JokerKind::Flash => score.total_mult += joker.state as f64,
-            JokerKind::FortuneTeller => score.total_mult += joker.state as f64,
-            JokerKind::Throwback => score.total_mult *= joker.x_mult,
-            JokerKind::Cavendish => score.total_mult *= joker.x_mult,
-            JokerKind::GrosMichel => score.total_mult += joker.state as f64,
-            JokerKind::CardSharp if context.hand_repeated => score.total_mult *= 3.0,
-            JokerKind::HitTheRoad => score.total_mult *= joker.x_mult,
-            JokerKind::Acrobat if context.last_hand => score.total_mult *= 3.0,
-            JokerKind::Dusk
-            | JokerKind::SockAndBuskin
-            | JokerKind::Hack
-            | JokerKind::HangingChad => {}
-            JokerKind::Pareidolia => {
-                let faces = scoring_count(score, cards, context, |card| {
-                    is_face(card.rank, context.pareidolia)
-                });
-                let _ = faces;
-            }
-            JokerKind::Smeared
-            | JokerKind::Shortcut
-            | JokerKind::FourFingers
-            | JokerKind::Splash => {}
-            JokerKind::Blueprint | JokerKind::Brainstorm => {}
-            JokerKind::Chicot => {}
-            JokerKind::LoyaltyCard => {
-                if (context.hands_played + 1).is_multiple_of(6) {
-                    score.total_mult *= 4.0;
-                }
-            }
-            JokerKind::Runner if score.hand == PokerHand::Straight => {
-                score.total_chips += joker.state;
-            }
-            JokerKind::Hiker => {}
-            JokerKind::TodoList => {}
-            JokerKind::Obelisk => {
-                if score.hand != context.most_played_hand {
-                    score.total_mult *= 1.0 + joker.state as f64 * 0.2;
-                }
-            }
-            JokerKind::Erosion => {
-                let missing = 52_usize.saturating_sub(context.full_deck_len);
-                score.total_mult += 4.0 * missing as f64;
-            }
-            JokerKind::Swashbuckler => {
-                let value = jokers
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, _)| *index != joker_index)
-                    .map(|(_, other)| other.sell_value())
-                    .sum::<i32>();
-                score.total_mult += value as f64;
-            }
-            JokerKind::Wee => {
-                score.total_chips += if joker.state == 0 { 8 } else { joker.state };
-            }
-            JokerKind::Selzer => {}
-            JokerKind::Castle => score.total_chips += joker.state,
-            JokerKind::Ceremonial => score.total_mult += joker.state as f64,
-            JokerKind::Madness => score.total_mult *= joker.x_mult,
-            JokerKind::Caino => score.total_mult *= joker.x_mult,
-            JokerKind::Yorick => score.total_mult *= joker.x_mult,
-            JokerKind::Idol => {
-                if joker.state > 0 {
-                    let encoded = joker.state - 1;
-                    let rank = Rank::from_value((encoded / 4) as u8 + 2);
-                    let suit = Suit::from_index((encoded % 4) as u8);
-                    if let (Some(rank), Some(suit)) = (rank, suit)
-                        && scoring_count(score, cards, context, |card| {
-                            card.rank == rank && card.suit == suit
-                        }) > 0
-                    {
-                        score.total_mult *= 2.0;
-                    }
-                }
-            }
-            JokerKind::Business
-            | JokerKind::Burglar
-            | JokerKind::Burnt
-            | JokerKind::Certificate
-            | JokerKind::CreditCard
-            | JokerKind::Drunkard
-            | JokerKind::Faceless
-            | JokerKind::Juggler
-            | JokerKind::Luchador
-            | JokerKind::Mail
-            | JokerKind::MerryAndy
-            | JokerKind::MidasMask
-            | JokerKind::Mime
-            | JokerKind::MrBones
-            | JokerKind::Oops
-            | JokerKind::ReservedParking
-            | JokerKind::RingMaster
-            | JokerKind::Space
-            | JokerKind::ToTheMoon
-            | JokerKind::Trading
-            | JokerKind::Troubadour => {}
-            _ => {}
+        if raw_joker.edition == Edition::Foil {
+            score.total_chips += 50.0;
         }
-        if let Edition::Foil = joker.edition {
-            score.total_chips += 50;
-        }
-        if let Edition::Holographic = joker.edition {
+        if raw_joker.edition == Edition::Holographic {
             score.total_mult += 10.0;
         }
-        if let Edition::Polychrome = joker.edition {
+        if let Some(target) = resolve_copy_target(jokers, joker_index) {
+            let joker = &jokers[target];
+            match joker.kind {
+                JokerKind::GreedyJoker => {
+                    score.total_mult += 3.0
+                        * scoring_count(score, cards, context, |card| {
+                            card_is_suit(card, Suit::Diamonds, context.smeared)
+                        }) as f64;
+                }
+                JokerKind::LustyJoker => {
+                    score.total_mult += 3.0
+                        * scoring_count(score, cards, context, |card| {
+                            card_is_suit(card, Suit::Hearts, context.smeared)
+                        }) as f64;
+                }
+                JokerKind::WrathfulJoker => {
+                    score.total_mult += 3.0
+                        * scoring_count(score, cards, context, |card| {
+                            card_is_suit(card, Suit::Spades, context.smeared)
+                        }) as f64;
+                }
+                JokerKind::GluttonousJoker => {
+                    score.total_mult += 3.0
+                        * scoring_count(score, cards, context, |card| {
+                            card_is_suit(card, Suit::Clubs, context.smeared)
+                        }) as f64;
+                }
+                JokerKind::RaisedFist if context.lowest_rank > 0 => {
+                    score.total_mult += 2.0 * f64::from(context.lowest_rank);
+                }
+                JokerKind::ShootTheMoon => score.total_mult += 13.0 * context.queens_in_hand as f64,
+                JokerKind::WalkieTalkie => {
+                    let count = scoring_count(score, cards, context, |card| {
+                        card_is_rank(card, Rank::Four) || card_is_rank(card, Rank::Ten)
+                    });
+                    score.total_chips += 10.0 * count as f64;
+                    score.total_mult += 4.0 * count as f64;
+                }
+                JokerKind::Scholar => {
+                    let count =
+                        scoring_count(score, cards, context, |card| card_is_rank(card, Rank::Ace));
+                    score.total_chips += 20.0 * count as f64;
+                    score.total_mult += 4.0 * count as f64;
+                }
+                JokerKind::Smiley => {
+                    score.total_mult += 5.0
+                        * scoring_count(score, cards, context, |card| {
+                            card_is_face(card, context.pareidolia)
+                        }) as f64;
+                }
+                JokerKind::ScaryFace => {
+                    score.total_chips += 30.0
+                        * scoring_count(score, cards, context, |card| {
+                            card_is_face(card, context.pareidolia)
+                        }) as f64;
+                }
+                JokerKind::Fibonacci => {
+                    let count = scoring_count(score, cards, context, |card| {
+                        card.enhancement != Enhancement::Stone
+                            && matches!(
+                                card.rank,
+                                Rank::Ace | Rank::Two | Rank::Three | Rank::Five | Rank::Eight
+                            )
+                    });
+                    score.total_mult += 8.0 * count as f64;
+                }
+                JokerKind::EvenSteven => {
+                    let count = scoring_count(score, cards, context, |card| {
+                        card.enhancement != Enhancement::Stone
+                            && matches!(
+                                card.rank,
+                                Rank::Two | Rank::Four | Rank::Six | Rank::Eight | Rank::Ten
+                            )
+                    });
+                    score.total_mult += 4.0 * count as f64;
+                }
+                JokerKind::OddTodd => {
+                    let count = scoring_count(score, cards, context, |card| {
+                        card.enhancement != Enhancement::Stone
+                            && matches!(
+                                card.rank,
+                                Rank::Ace | Rank::Three | Rank::Five | Rank::Seven | Rank::Nine
+                            )
+                    });
+                    score.total_chips += 31.0 * count as f64;
+                }
+                JokerKind::Arrowhead => {
+                    score.total_chips += 50.0
+                        * scoring_count(score, cards, context, |card| {
+                            card_is_suit(card, Suit::Spades, context.smeared)
+                        }) as f64;
+                }
+                JokerKind::OnyxAgate => {
+                    score.total_mult += 7.0
+                        * scoring_count(score, cards, context, |card| {
+                            card_is_suit(card, Suit::Clubs, context.smeared)
+                        }) as f64;
+                }
+                JokerKind::Bloodstone => {
+                    let count = scoring_count(score, cards, context, |card| {
+                        card_is_suit(card, Suit::Hearts, context.smeared)
+                    });
+                    for _ in 0..count {
+                        if chance(rng, context, "bloodstone", 1, 2) {
+                            score.total_mult *= 1.5;
+                        }
+                    }
+                }
+                JokerKind::Triboulet => {
+                    let count = scoring_count(score, cards, context, |card| {
+                        card_is_rank(card, Rank::King) || card_is_rank(card, Rank::Queen)
+                    });
+                    score.total_mult *= 2.0_f64.powi(count as i32);
+                }
+                JokerKind::Photograph => {
+                    if let Some(&index) = score.scoring_indices.iter().find(|&&index| {
+                        !cards[index].debuffed && card_is_face(cards[index], context.pareidolia)
+                    }) {
+                        let retriggers = context.retrigger_counts.get(index).copied().unwrap_or(1);
+                        score.total_mult *= 2.0_f64.powi(retriggers as i32);
+                    }
+                }
+                JokerKind::Baron => {
+                    score.total_mult *= 1.5_f64.powi(context.kings_in_hand as i32);
+                }
+                JokerKind::Ancient => {
+                    let suit = Suit::from_index((joker.state.saturating_sub(1)) as u8)
+                        .unwrap_or(Suit::Spades);
+                    let count = scoring_count(score, cards, context, |card| {
+                        card_is_suit(card, suit, context.smeared)
+                    });
+                    score.total_mult *= 1.5_f64.powi(count as i32);
+                }
+                JokerKind::Idol => {
+                    if joker.state > 0 {
+                        let encoded = joker.state - 1;
+                        let rank = Rank::from_value((encoded / 4) as u8 + 2);
+                        let suit = Suit::from_index((encoded % 4) as u8);
+                        if let (Some(rank), Some(suit)) = (rank, suit) {
+                            let count = scoring_count(score, cards, context, |card| {
+                                card_is_rank(card, rank)
+                                    && card_is_suit(card, suit, context.smeared)
+                            });
+                            if count > 0 {
+                                score.total_mult *= 2.0_f64.powi(count as i32);
+                            }
+                        }
+                    }
+                }
+                JokerKind::Baseball => {}
+                _ => {
+                    apply_single_independent_joker(
+                        score, cards, jokers, target, joker, context, rng,
+                    );
+                }
+            }
+        }
+        if raw_joker.kind.rarity() == Rarity::Uncommon && baseball_count > 0 {
+            score.total_mult *= 1.5_f64.powi(baseball_count as i32);
+        }
+        if raw_joker.edition == Edition::Polychrome {
             score.total_mult *= 1.5;
         }
     }
@@ -944,26 +1340,31 @@ pub enum JokerEvent {
         append: &'static str,
     },
     DestroyJoker(usize),
+    GrosMichelExtinct,
     AddHandSize(i32),
+    AddRoundHands(i32),
     AddHands(i32),
     AddDiscards(i32),
     ClearDiscards,
     AddJokerSlots(i32),
     AddConsumableSlots(i32),
     AddTag(TagKind),
-    AddCard(Card),
+    AddCardToHand(Card),
+    AddCardToDeck(Card),
     CopyRandomConsumableNegative,
     IncreaseSellValues,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JokerHook {
+    BeforeHand,
     AfterHand,
     EndRound,
     Discard {
         count: usize,
     },
     Skip,
+    PackSkipped,
     Reroll,
     ConsumableUsed {
         tarot: bool,
@@ -981,6 +1382,7 @@ pub enum JokerHook {
 }
 
 /// 触发指定生命周期钩子，返回需要 RunState 处理的事件。
+/// 缩放/自毁/回合末经济钩子仅由本体触发；可复制的 utility/creation 钩子同步支持 Blueprint/Brainstorm 复制。
 pub fn trigger_jokers(
     jokers: &mut [Joker],
     hook: JokerHook,
@@ -990,37 +1392,153 @@ pub fn trigger_jokers(
     let mut events = Vec::new();
     let joker_count = jokers.len();
     let sell_values: Vec<i32> = jokers.iter().map(|joker| joker.sell_value()).collect();
-    for (index, joker) in jokers.iter_mut().enumerate() {
-        if joker.debuffed {
+    let eternal_flags: Vec<bool> = jokers
+        .iter()
+        .map(|joker| joker.stickers.contains(&Sticker::Eternal))
+        .collect();
+    let copy_targets: Vec<Option<usize>> = (0..joker_count)
+        .map(|index| resolve_copy_target(jokers, index))
+        .collect();
+    let kinds: Vec<JokerKind> = jokers.iter().map(|joker| joker.kind).collect();
+
+    for index in 0..joker_count {
+        if jokers[index].debuffed {
             continue;
         }
-        match (joker.kind, hook) {
-            (JokerKind::GreenJoker, JokerHook::AfterHand) => joker.state += 1,
-            (JokerKind::GreenJoker, JokerHook::Discard { .. }) => joker.state -= 1,
+        if let Some(target) = copy_targets[index] {
+            match (kinds[target], hook) {
+                (JokerKind::Burglar, JokerHook::BlindSelected) => {
+                    events.push(JokerEvent::AddRoundHands(3));
+                    events.push(JokerEvent::ClearDiscards);
+                }
+                (JokerKind::Certificate, JokerHook::BlindSelected) => {
+                    let seals = [Seal::Gold, Seal::Red, Seal::Blue, Seal::Purple];
+                    let mut card = Card::new(
+                        Rank::ALL[rng.below("cert_fr", 13) as usize],
+                        Suit::ALL[rng.below("cert_fr", 4) as usize],
+                    );
+                    card.seal = seals[rng.below("certsl", 4) as usize];
+                    events.push(JokerEvent::AddCardToHand(card));
+                }
+                (JokerKind::Marble, JokerHook::BlindSelected) => {
+                    let mut card = Card::new(
+                        Rank::ALL[rng.below("marb_fr", 13) as usize],
+                        Suit::ALL[rng.below("marb_fr", 4) as usize],
+                    );
+                    card.enhancement = Enhancement::Stone;
+                    events.push(JokerEvent::AddCardToDeck(card));
+                }
+                (JokerKind::RiffRaff, JokerHook::BlindSelected) => {
+                    events.push(JokerEvent::AddRandomJokerOfRarity {
+                        rarity: Rarity::Common,
+                        append: "rif",
+                    });
+                    events.push(JokerEvent::AddRandomJokerOfRarity {
+                        rarity: Rarity::Common,
+                        append: "rif",
+                    });
+                }
+                (JokerKind::Cartomancer, JokerHook::BlindSelected) => {
+                    events.push(JokerEvent::AddTarot("car"));
+                }
+                (JokerKind::Vagabond, JokerHook::AfterHand) => {
+                    if context.money <= 4 {
+                        events.push(JokerEvent::AddTarot("vag"));
+                    }
+                }
+                (JokerKind::Superposition, JokerHook::AfterHand)
+                    if context
+                        .last_hand_type
+                        .is_some_and(|hand| hand_contains(hand, PokerHand::Straight))
+                        && context.last_hand_had_ace =>
+                {
+                    events.push(JokerEvent::AddTarot("sup"));
+                }
+                (JokerKind::Seance, JokerHook::AfterHand)
+                    if matches!(
+                        context.last_hand_type,
+                        Some(PokerHand::StraightFlush | PokerHand::RoyalFlush)
+                    ) =>
+                {
+                    events.push(JokerEvent::AddSpectral("sea"));
+                }
+                (JokerKind::Hallucination, JokerHook::PackOpened) => {
+                    if chance(rng, context, "halu", 1, 2) {
+                        events.push(JokerEvent::AddTarot("hal"));
+                    }
+                }
+                (JokerKind::Dna, JokerHook::BeforeHand)
+                    if context.hands_played_this_round == 1
+                        && context.last_hand_card_count == 1 =>
+                {
+                    if let Some(card) = context.first_played_card {
+                        events.push(JokerEvent::AddCardToHand(card));
+                    }
+                }
+                (JokerKind::Perkeo, JokerHook::ShopEnd) => {
+                    events.push(JokerEvent::CopyRandomConsumableNegative);
+                }
+                _ => {}
+            }
+        }
 
-            (JokerKind::Trousers, JokerHook::AfterHand)
+        let joker = &mut jokers[index];
+        match (joker.kind, hook) {
+            (JokerKind::GreenJoker, JokerHook::BeforeHand) => joker.state += 1,
+            (JokerKind::GreenJoker, JokerHook::Discard { .. }) => {
+                joker.state = (joker.state - 1).max(0);
+            }
+            (JokerKind::Trousers, JokerHook::BeforeHand)
                 if context
                     .last_hand_type
                     .is_some_and(|hand| hand_contains(hand, PokerHand::TwoPair)) =>
             {
-                joker.state += 2
+                joker.state += 2;
             }
-            (JokerKind::Square, JokerHook::AfterHand) if context.last_hand_card_count == 4 => {
-                joker.state += 4
+            (JokerKind::Square, JokerHook::BeforeHand) if context.last_hand_card_count == 4 => {
+                joker.state += 4;
             }
-            (JokerKind::RedCard, JokerHook::Skip) => joker.state += 3,
+            (JokerKind::Runner, JokerHook::BeforeHand)
+                if context
+                    .last_hand_type
+                    .is_some_and(|hand| hand_contains(hand, PokerHand::Straight)) =>
+            {
+                joker.state += 15;
+            }
+            (JokerKind::Obelisk, JokerHook::BeforeHand) => {
+                if context.played_is_most_played {
+                    joker.state = 0;
+                    joker.x_mult = 1.0;
+                } else {
+                    joker.state += 1;
+                    joker.x_mult = 1.0 + joker.state as f64 * 0.2;
+                }
+            }
+            (JokerKind::LoyaltyCard, JokerHook::AfterHand) => {
+                if joker.state == 0 {
+                    joker.state = 5;
+                } else {
+                    joker.state -= 1;
+                }
+            }
+            (JokerKind::RedCard, JokerHook::PackSkipped) => joker.state += 3,
             (JokerKind::Flash, JokerHook::Reroll) => joker.state += 2,
             (JokerKind::FortuneTeller, JokerHook::ConsumableUsed { tarot, .. }) if tarot => {
-                joker.state += 1
+                joker.state += 1;
             }
             (JokerKind::Constellation, JokerHook::ConsumableUsed { planet, .. }) if planet => {
                 joker.x_mult += 0.1;
             }
             (JokerKind::Hologram, JokerHook::CardAdded) => joker.x_mult += 0.25,
             (JokerKind::Glass, JokerHook::GlassBroken) => joker.x_mult += 0.75,
-            (JokerKind::Throwback, JokerHook::Skip) => joker.x_mult += 0.25,
+            (JokerKind::Throwback, JokerHook::Skip) => {
+                joker.x_mult = 1.0 + 0.25 * f64::from(context.skips);
+            }
             (JokerKind::Ramen, JokerHook::Discard { count }) => {
-                joker.x_mult += 0.01 * count as f64;
+                joker.x_mult = (joker.x_mult - 0.01 * count as f64).max(1.0);
+                if joker.x_mult <= 1.0 + 1e-9 {
+                    events.push(JokerEvent::DestroyJoker(index));
+                }
             }
             (JokerKind::HitTheRoad, JokerHook::Discard { .. }) => {
                 joker.x_mult += 0.5 * context.discarded_jacks as f64;
@@ -1034,25 +1552,15 @@ pub fn trigger_jokers(
                     joker.state %= 23;
                 }
             }
-            (JokerKind::Campfire, JokerHook::CardSold | JokerHook::GlassBroken) => {
+            (JokerKind::Campfire, JokerHook::JokerSold | JokerHook::CardSold) => {
                 joker.x_mult += 0.25;
             }
             (JokerKind::Campfire, JokerHook::BossDefeated) => joker.x_mult = 1.0,
             (JokerKind::Egg, JokerHook::EndRound) => joker.sell_bonus += 3,
-            (JokerKind::Golden, JokerHook::EndRound) => events.push(JokerEvent::Money(4)),
             (JokerKind::Rocket, JokerHook::EndRound) => {
-                events.push(JokerEvent::Money(1 + joker.state as i32 * 2));
                 if context.boss_blind {
-                    joker.state += 2;
+                    joker.state += 1;
                 }
-            }
-            (JokerKind::DelayedGrat, JokerHook::EndRound) => {
-                if context.discards_used == 0 {
-                    events.push(JokerEvent::Money(2 * context.discards_left as i32));
-                }
-            }
-            (JokerKind::Cloud9, JokerHook::EndRound) => {
-                events.push(JokerEvent::Money(context.nine_cards_in_deck as i32));
             }
             (JokerKind::Popcorn, JokerHook::EndRound) => {
                 joker.state -= 4;
@@ -1081,10 +1589,14 @@ pub fn trigger_jokers(
             (JokerKind::GrosMichel, JokerHook::EndRound) => {
                 if chance(rng, context, "gros_michel", 1, 6) {
                     events.push(JokerEvent::DestroyJoker(index));
+                    events.push(JokerEvent::GrosMichelExtinct);
                 }
             }
             (JokerKind::Ancient, JokerHook::EndRound) => {
-                joker.state = rng.below("anc", 4) as i64 + 1;
+                let current_suit = (joker.state.saturating_sub(1)) as u8;
+                let others: Vec<u8> = (0..4).filter(|&s| s != current_suit).collect();
+                let next_suit = others[rng.below("anc", others.len() as u64) as usize];
+                joker.state = i64::from(next_suit) + 1;
             }
             (JokerKind::Selzer, JokerHook::AfterHand) if joker.state > 0 => {
                 joker.state -= 1;
@@ -1093,101 +1605,50 @@ pub fn trigger_jokers(
                 }
             }
             (JokerKind::Invisible, JokerHook::EndRound) => joker.state += 1,
-            (JokerKind::Burglar, JokerHook::BlindSelected) => {
-                events.push(JokerEvent::AddHands(3));
-                events.push(JokerEvent::ClearDiscards);
-            }
             (JokerKind::Ceremonial, JokerHook::BlindSelected) => {
-                if index + 1 < joker_count {
+                if index + 1 < joker_count && !eternal_flags[index + 1] {
                     let value = sell_values[index + 1];
                     joker.state += i64::from(value * 2);
                     events.push(JokerEvent::DestroyJoker(index + 1));
                 }
             }
-            (JokerKind::Madness, JokerHook::BlindSelected) => {
+            (JokerKind::Madness, JokerHook::BlindSelected) if !context.boss_blind => {
                 joker.x_mult += 0.5;
-                if joker_count > 1 {
-                    let mut target = rng.below("madness", joker_count as u64) as usize;
-                    if target == index {
-                        target = (target + 1) % joker_count;
-                    }
+                let destructible: Vec<usize> = (0..joker_count)
+                    .filter(|&i| i != index && !eternal_flags[i])
+                    .collect();
+                if !destructible.is_empty() {
+                    let target =
+                        destructible[rng.below("madness", destructible.len() as u64) as usize];
                     events.push(JokerEvent::DestroyJoker(target));
                 }
             }
-            (JokerKind::Certificate, JokerHook::BlindSelected) => {
-                let seals = [Seal::Gold, Seal::Red, Seal::Blue, Seal::Purple];
-                let mut card = Card::new(
-                    Rank::ALL[rng.below("cert_fr", 13) as usize],
-                    Suit::ALL[rng.below("cert_fr", 4) as usize],
-                );
-                card.seal = seals[rng.below("certsltype", 4) as usize];
-                events.push(JokerEvent::AddCard(card));
-            }
-            (JokerKind::Marble, JokerHook::BlindSelected) => {
-                let mut card = Card::new(
-                    Rank::ALL[rng.below("marb_fr", 13) as usize],
-                    Suit::ALL[rng.below("marb_fr", 4) as usize],
-                );
-                card.enhancement = Enhancement::Stone;
-                events.push(JokerEvent::AddCard(card));
-            }
-
-            (JokerKind::RiffRaff, JokerHook::BlindSelected) => {
-                events.push(JokerEvent::AddRandomJokerOfRarity {
-                    rarity: Rarity::Common,
-                    append: "rif",
-                });
-                events.push(JokerEvent::AddRandomJokerOfRarity {
-                    rarity: Rarity::Common,
-                    append: "rif",
-                });
-            }
-            (JokerKind::Vagabond, JokerHook::EndRound) => {
-                if context.money <= 4 {
-                    events.push(JokerEvent::AddTarot("vag"));
-                }
-            }
-            (JokerKind::Cartomancer, JokerHook::BlindSelected) => {
-                events.push(JokerEvent::AddTarot("car"))
-            }
-            (JokerKind::Superposition, JokerHook::AfterHand)
-                if context.last_hand_type == Some(PokerHand::Straight)
-                    && context.last_hand_had_ace =>
-            {
-                events.push(JokerEvent::AddTarot("sup"))
-            }
-            (JokerKind::Seance, JokerHook::AfterHand)
-                if matches!(
-                    context.last_hand_type,
-                    Some(PokerHand::StraightFlush | PokerHand::RoyalFlush)
-                ) =>
-            {
-                events.push(JokerEvent::AddSpectral("sea"))
-            }
-            (JokerKind::Hallucination, JokerHook::PackOpened) => {
-                if chance(rng, context, "halu", 1, 2) {
-                    events.push(JokerEvent::AddTarot("hal"));
-                }
-            }
-            (JokerKind::Dna, JokerHook::AfterHand)
-                if context.hands_played_this_round == 1 && context.last_hand_card_count == 1 =>
-            {
-                if let Some(card) = context.first_played_card {
-                    events.push(JokerEvent::AddCard(card));
-                }
-            }
             (JokerKind::Gift, JokerHook::EndRound) => events.push(JokerEvent::IncreaseSellValues),
-            (JokerKind::DietCola, JokerHook::JokerSold) => {
-                events.push(JokerEvent::AddTag(TagKind::Double))
-            }
-            (JokerKind::Perkeo, JokerHook::ShopEnd) => {
-                events.push(JokerEvent::CopyRandomConsumableNegative)
-            }
-            (JokerKind::Satellite, JokerHook::EndRound) if context.unique_planets_used > 0 => {
-                events.push(JokerEvent::Money(context.unique_planets_used as i32));
-            }
             _ => {}
         }
     }
     events
+}
+
+/// 回合结算阶段（evaluate_round）由 Joker 提供的金币奖励，不计入本回合利息基数。
+pub fn joker_round_dollar_bonus(jokers: &[Joker], context: &JokerContext) -> i32 {
+    let mut dollars = 0;
+    for joker in jokers {
+        if joker.debuffed {
+            continue;
+        }
+        match joker.kind {
+            JokerKind::Golden => dollars += 4,
+            JokerKind::Rocket => dollars += 1 + joker.state as i32 * 2,
+            JokerKind::DelayedGrat if context.round_discards_used == 0 => {
+                dollars += 2 * context.discards_left as i32;
+            }
+            JokerKind::Cloud9 => dollars += context.nine_cards_in_deck as i32,
+            JokerKind::Satellite if context.unique_planets_used > 0 => {
+                dollars += context.unique_planets_used as i32;
+            }
+            _ => {}
+        }
+    }
+    dollars
 }

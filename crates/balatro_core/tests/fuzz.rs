@@ -2,7 +2,7 @@
 
 use balatro_core::cards::{Card, Rank, Suit};
 use balatro_core::content::{
-    Consumable, ConsumableKind, DeckKind, JokerKind, SpectralKind, Sticker, TarotKind,
+    Consumable, ConsumableKind, DeckKind, Edition, JokerKind, SpectralKind, Sticker, TarotKind,
 };
 use balatro_core::rng::{NativeRng, RngCore};
 use balatro_core::run::{BlindKind, PackOption, Phase, RunAction, RunState, ShopItemKind};
@@ -45,7 +45,8 @@ fn legal_actions(run: &RunState) -> Vec<RunAction> {
             actions.push(RunAction::SelectBlind);
             if run.blind != BlindKind::Boss {
                 actions.push(RunAction::SkipBlind);
-            } else if run.boss_rerolls > 0 && run.money >= 10 {
+            }
+            if run.boss_rerolls > 0 && can_afford_in_fuzz(run, 10) {
                 actions.push(RunAction::RerollBoss);
             }
         }
@@ -60,7 +61,15 @@ fn legal_actions(run: &RunState) -> Vec<RunAction> {
             }
             if run.discards_left > 0 {
                 for_each_subset(hand_len, 1, 5, |indices| {
-                    actions.push(RunAction::Discard(indices.to_vec()));
+                    if run.play_indices_valid(indices) {
+                        actions.push(RunAction::Discard(indices.to_vec()));
+                    }
+                });
+            }
+            if hand_len >= 2 {
+                actions.push(RunAction::MoveHandCard { from: 0, to: 1 });
+                actions.push(RunAction::SortHand {
+                    by_suit: !run.sort_by_suit,
                 });
             }
         }
@@ -68,52 +77,34 @@ fn legal_actions(run: &RunState) -> Vec<RunAction> {
         Phase::Shop => {
             if let Some(shop) = &run.shop {
                 for (index, item) in shop.items.iter().enumerate() {
-                    let has_space = match item.kind {
-                        ShopItemKind::Joker(_) => run.jokers.len() < run.joker_slots,
-                        ShopItemKind::Consumable(_) => {
-                            run.consumable_slots_used() < run.consumable_slots
+                    let has_space = match &item.kind {
+                        ShopItemKind::Joker(joker) => {
+                            joker.edition == Edition::Negative || run.jokers.len() < run.joker_slots
+                        }
+                        ShopItemKind::Consumable(consumable) => {
+                            consumable.edition == Edition::Negative
+                                || run.consumable_slots_used() < run.consumable_slots
                         }
                         ShopItemKind::Pack(_) | ShopItemKind::Card(_) => true,
-                        ShopItemKind::Voucher(voucher) => !run.vouchers.contains(&voucher),
+                        ShopItemKind::Voucher(voucher) => !run.vouchers.contains(voucher),
                     };
-                    let can_use_credit = run
-                        .jokers
-                        .iter()
-                        .any(|joker| joker.kind == JokerKind::CreditCard && !joker.debuffed)
-                        && run.money - item.cost >= -20;
-                    if (run.money >= item.cost || can_use_credit) && has_space {
+                    if can_afford_in_fuzz(run, item.cost) && has_space {
                         actions.push(RunAction::Buy(index));
                     }
-                }
-            }
-            for (index, joker) in run.jokers.iter().enumerate() {
-                if !joker.stickers.contains(&Sticker::Eternal) {
-                    actions.push(RunAction::SellJoker(index));
-                }
-            }
-            let hand_len = run.hand.len().min(16);
-            for (index, consumable) in run.consumables.iter().enumerate() {
-                if let Some((minimum, maximum)) = RunState::consumable_target_range(consumable.kind)
-                {
-                    if run.consumable_can_use(consumable.kind) {
-                        for_each_subset(hand_len, minimum, maximum, |targets| {
-                            if run.consumable_targets_valid(consumable.kind, targets) {
-                                actions.push(RunAction::UseConsumable {
-                                    index,
-                                    targets: targets.to_vec(),
-                                });
-                            }
+                    if let ShopItemKind::Consumable(consumable) = &item.kind
+                        && can_afford_in_fuzz(run, item.cost)
+                        && RunState::consumable_target_range(consumable.kind).is_none()
+                        && run.consumable_can_use(consumable.kind)
+                    {
+                        actions.push(RunAction::BuyAndUse {
+                            index,
+                            targets: Vec::new(),
                         });
                     }
-                } else if run.consumable_can_use(consumable.kind) {
-                    actions.push(RunAction::UseConsumable {
-                        index,
-                        targets: Vec::new(),
-                    });
                 }
             }
             if let Some(shop) = &run.shop
-                && (shop.free_rerolls > 0 || run.money >= shop.effective_reroll_cost())
+                && (shop.free_rerolls > 0 || can_afford_in_fuzz(run, shop.effective_reroll_cost()))
             {
                 actions.push(RunAction::Reroll);
             }
@@ -131,7 +122,9 @@ fn legal_actions(run: &RunState) -> Vec<RunAction> {
                                 && RunState::consumable_target_range(consumable.kind)
                                     .is_none_or(|(minimum, _)| run.hand.len() >= minimum)
                         }
-                        PackOption::Joker(_) => run.jokers.len() < run.joker_slots,
+                        PackOption::Joker(joker) => {
+                            joker.edition == Edition::Negative || run.jokers.len() < run.joker_slots
+                        }
                         PackOption::Card(_) => true,
                     };
                     if has_space {
@@ -160,7 +153,53 @@ fn legal_actions(run: &RunState) -> Vec<RunAction> {
         Phase::CashOut => actions.push(RunAction::CashOut),
         Phase::GameOver | Phase::Win => {}
     }
+    if matches!(
+        run.phase,
+        Phase::BlindSelect | Phase::Playing | Phase::RoundEnd | Phase::Shop | Phase::PackOpen
+    ) {
+        for (index, joker) in run.jokers.iter().enumerate() {
+            if !joker.stickers.contains(&Sticker::Eternal) {
+                actions.push(RunAction::SellJoker(index));
+            }
+        }
+        if run.jokers.len() >= 2 && !run.jokers[0].pinned && !run.jokers[1].pinned {
+            actions.push(RunAction::MoveJoker { from: 0, to: 1 });
+        }
+        let hand_len = run.hand.len().min(16);
+        for (index, consumable) in run.consumables.iter().enumerate() {
+            actions.push(RunAction::SellConsumable(index));
+            if let Some((minimum, maximum)) = RunState::consumable_target_range(consumable.kind) {
+                if run.consumable_can_use_from_tray(index) {
+                    for_each_subset(hand_len, minimum, maximum, |targets| {
+                        if run.consumable_targets_valid(consumable.kind, targets) {
+                            actions.push(RunAction::UseConsumable {
+                                index,
+                                targets: targets.to_vec(),
+                            });
+                        }
+                    });
+                }
+            } else if run.consumable_can_use_from_tray(index) {
+                actions.push(RunAction::UseConsumable {
+                    index,
+                    targets: Vec::new(),
+                });
+            }
+        }
+    }
     actions
+}
+
+fn can_afford_in_fuzz(run: &RunState, cost: i32) -> bool {
+    if cost <= 0 {
+        return true;
+    }
+    let credit_cards = run
+        .jokers
+        .iter()
+        .filter(|joker| joker.kind == JokerKind::CreditCard && !joker.debuffed)
+        .count() as i32;
+    run.money - cost >= -20 * credit_cards
 }
 
 fn assert_invariants(run: &RunState) {
@@ -175,7 +214,7 @@ fn assert_invariants(run: &RunState) {
         - run.stats.cards_destroyed as i64;
     assert_eq!(cards as i64, expected, "playing-card conservation");
     if run.phase == Phase::Playing {
-        assert!(run.target_score > 0, "positive blind target");
+        assert!(run.target_score > 0.0, "positive blind target");
     }
     assert!(matches!(
         run.phase,
@@ -233,7 +272,7 @@ fn endless_runs_can_cross_ante_eight_without_invariant_violations() {
     run.blind = BlindKind::Boss;
     run.blind_on_deck = BlindKind::Boss;
     run.select_blind().unwrap();
-    run.target_score = 1;
+    run.target_score = 1.0;
     run.play(&[0, 1, 2, 3, 4]).unwrap();
     run.continue_run().unwrap();
     run.cash_out().unwrap();

@@ -159,8 +159,10 @@ impl Card {
     }
 
     pub fn chips(self) -> i64 {
-        if self.debuffed || self.enhancement == Enhancement::Stone {
+        if self.debuffed {
             0
+        } else if self.enhancement == Enhancement::Stone {
+            i64::from(self.bonus_chips)
         } else {
             self.rank.chips() + i64::from(self.bonus_chips)
         }

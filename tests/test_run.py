@@ -147,3 +147,73 @@ def test_observation_includes_hand_levels_and_pending_pack_consumable():
     target_obs = json.loads(run.observation_json())
     assert target_obs["pending_pack_consumable"]["option_index"] == 0
     assert target_obs["pending_pack_consumable"]["name"] == "Death"
+
+
+def test_complete_player_actions_and_endless_transition_in_python():
+    run = RunGame(seed=42)
+    run.select_blind()
+    state = json.loads(run.state_json())
+    state["target_score"] = 100000.0
+    state["jokers"] = [
+        {"kind": "Joker", "edition": "None", "stickers": [], "state": 0, "aux_state": 0, "x_mult": 1.0, "sell_bonus": 0, "perishable_left": 0, "debuffed": False, "pinned": False},
+        {"kind": "Blueprint", "edition": "None", "stickers": [], "state": 0, "aux_state": 0, "x_mult": 1.0, "sell_bonus": 0, "perishable_left": 0, "debuffed": False, "pinned": False},
+    ]
+    state["consumables"] = [
+        {"kind": {"Planet": "Pair"}, "edition": "None", "sell_bonus": 0},
+        {"kind": {"Tarot": "Hermit"}, "edition": "None", "sell_bonus": 0},
+    ]
+    run = RunGame.from_json(json.dumps(state))
+    assert isinstance(run.target_score(), float)
+
+    run.move_joker(1, 0)
+    assert run.jokers()[0] == "Blueprint"
+
+    hand_before = run.hand()
+    run.move_hand_card(0, 1)
+    assert run.hand()[0] == hand_before[1]
+    assert run.hand()[1] == hand_before[0]
+
+    run.sort_hand(True)
+    run.sort_hand(False)
+
+    run.use_consumable(0, [])
+    obs = json.loads(run.observation_json())
+    assert obs["hand_levels"]["Pair"] == 2
+    assert "boss_disabled" in obs
+    assert "jokers_flipped" in obs
+
+    money_before = run.money()
+    run.sell_consumable(0)
+    assert run.money() > money_before
+
+    # Test buy_and_use in Shop at full consumable slots and enter_endless from Win.
+    state = json.loads(run.state_json())
+    state["phase"] = "shop"
+    state["money"] = 50
+    state["consumables"] = [
+        {"kind": {"Tarot": "Hermit"}, "edition": "None", "sell_bonus": 0},
+        {"kind": {"Tarot": "Hermit"}, "edition": "None", "sell_bonus": 0},
+    ]
+    state["shop"] = {
+        "items": [
+            {
+                "kind": {"Consumable": {"kind": {"Planet": "Flush"}, "edition": "None", "sell_bonus": 0}},
+                "cost": 3,
+                "couponed": False,
+            }
+        ],
+        "reroll_cost": 5,
+        "free_rerolls": 0,
+    }
+    run = RunGame.from_json(json.dumps(state))
+    run.buy_and_use(0, [])
+    assert json.loads(run.observation_json())["hand_levels"]["Flush"] == 2
+    assert len(run.consumables()) == 2
+
+    state = json.loads(run.state_json())
+    state["phase"] = "win"
+    run = RunGame.from_json(json.dumps(state))
+    assert "enter_endless" in run.legal_actions()
+    run.enter_endless()
+    assert run.endless()
+    assert run.phase() == "round_end"

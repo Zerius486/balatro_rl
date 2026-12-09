@@ -11,7 +11,7 @@ pub struct ScoreResult {
     pub base_chips: i64,
     pub base_mult: i64,
     pub card_chips: i64,
-    pub total_chips: i64,
+    pub total_chips: f64,
     pub total_mult: f64,
     pub score: f64,
     pub scoring_indices: Vec<usize>,
@@ -19,7 +19,7 @@ pub struct ScoreResult {
 
 impl ScoreResult {
     pub fn recalculate(&mut self) {
-        self.score = self.total_chips as f64 * self.total_mult;
+        self.score = self.total_chips * self.total_mult;
     }
 }
 
@@ -43,7 +43,7 @@ pub fn score_hand_with_rules(
         .iter()
         .map(|index| cards[*index].chips())
         .sum();
-    let total_chips = base_chips + card_chips;
+    let total_chips = (base_chips + card_chips) as f64;
     let total_mult = base_mult as f64;
 
     ScoreResult {
@@ -54,7 +54,7 @@ pub fn score_hand_with_rules(
         card_chips,
         total_chips,
         total_mult,
-        score: total_chips as f64 * total_mult,
+        score: total_chips * total_mult,
         scoring_indices: analysis.scoring_indices,
     }
 }
@@ -78,7 +78,7 @@ mod tests {
         let result = score_hand(&cards, &HandLevels::new());
         assert_eq!(result.hand, PokerHand::HighCard);
         assert_eq!(result.scoring_indices, vec![1]);
-        assert_eq!(result.total_chips, 16);
+        assert_eq!(result.total_chips, 16.0);
         assert_eq!(result.score, 16.0);
     }
 
@@ -94,7 +94,7 @@ mod tests {
         assert_eq!(result.scoring_indices, vec![0, 1]);
         assert_eq!(result.base_chips, 10);
         assert_eq!(result.card_chips, 22);
-        assert_eq!(result.total_chips, 32);
+        assert_eq!(result.total_chips, 32.0);
         assert_eq!(result.total_mult, 2.0);
         assert_eq!(result.score, 64.0);
     }
@@ -111,7 +111,7 @@ mod tests {
         assert_eq!(result.level, 2);
         assert_eq!(result.base_chips, 25);
         assert_eq!(result.base_mult, 3);
-        assert_eq!(result.total_chips, 43);
+        assert_eq!(result.total_chips, 43.0);
         assert_eq!(result.score, 129.0);
     }
 

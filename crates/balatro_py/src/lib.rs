@@ -311,7 +311,7 @@ impl PyRunGame {
         self.inner.round_score
     }
 
-    pub fn target_score(&self) -> i64 {
+    pub fn target_score(&self) -> f64 {
         self.inner.target_score
     }
 
@@ -398,8 +398,33 @@ impl PyRunGame {
         self.inner.buy(index).map_err(run_error)
     }
 
+    #[pyo3(signature = (index, targets=vec![]))]
+    pub fn buy_and_use(&mut self, index: usize, targets: Vec<usize>) -> PyResult<()> {
+        self.inner.buy_and_use(index, &targets).map_err(run_error)
+    }
+
     pub fn sell_joker(&mut self, index: usize) -> PyResult<()> {
         self.inner.sell_joker(index).map_err(run_error)
+    }
+
+    pub fn sell_consumable(&mut self, index: usize) -> PyResult<()> {
+        self.inner.sell_consumable(index).map_err(run_error)
+    }
+
+    pub fn move_joker(&mut self, from: usize, to: usize) -> PyResult<()> {
+        self.inner.move_joker(from, to).map_err(run_error)
+    }
+
+    pub fn move_hand_card(&mut self, from: usize, to: usize) -> PyResult<()> {
+        self.inner.move_hand_card(from, to).map_err(run_error)
+    }
+
+    pub fn sort_hand(&mut self, by_suit: bool) -> PyResult<()> {
+        self.inner.sort_hand(by_suit).map_err(run_error)
+    }
+
+    pub fn enter_endless(&mut self) -> PyResult<()> {
+        self.inner.enter_endless().map_err(run_error)
     }
 
     pub fn reroll(&mut self) -> PyResult<()> {

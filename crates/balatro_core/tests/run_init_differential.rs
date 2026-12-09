@@ -136,7 +136,7 @@ fn round_snapshot(run: &RunState) -> Value {
     json!({
         "hands_left": run.hands_left,
         "discards_left": run.discards_left,
-        "target": run.target_score,
+        "target": run.target_score as i64,
         "hand": hand,
         "rng_states": Value::Object(rng_states),
     })
@@ -275,7 +275,7 @@ fn run_boss_flow_matches_lua_golden_vectors() {
         run.blind = balatro_core::run::BlindKind::Boss;
         run.blind_on_deck = balatro_core::run::BlindKind::Boss;
         run.select_blind().unwrap();
-        run.round_score = run.target_score as f64;
+        run.round_score = run.target_score;
         run.play(&[0, 1, 2, 3, 4]).unwrap();
         run.continue_run().unwrap();
         run.cash_out().unwrap();
@@ -428,7 +428,7 @@ fn run_first_shop_matches_lua_golden_vectors() {
             DeckKind::from_id(deck_id).unwrap(),
         );
         run.select_blind().unwrap();
-        run.round_score = run.target_score as f64;
+        run.round_score = run.target_score;
         run.play(&[0, 1, 2, 3, 4]).unwrap();
         run.continue_run().unwrap();
         let mut actual = shop_snapshot(&run);

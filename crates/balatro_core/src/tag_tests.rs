@@ -26,9 +26,13 @@ fn base_run(seed: &str) -> RunState {
     run.pack = None;
     run.boss_rerolls = 0;
     run.coupon_next_shop = false;
+    run.coupon_stacks = 0;
     run.double_tag_next = false;
+    run.double_tags = 0;
     run.d6_next_shop = false;
+    run.d6_stacks = 0;
     run.juggle_next_round = false;
+    run.juggle_stacks = 0;
     run
 }
 
@@ -125,15 +129,18 @@ fn tag_effects_match_lua_golden_vectors() {
             }
             "tag_voucher" => {
                 run.shop_slots = 0;
+                run.voucher = None;
                 run.pending_tags.push(tag);
                 let shop = run.generate_shop();
-                let free = shop
+                let added_vouchers = shop
                     .items
                     .iter()
-                    .filter(|item| matches!(&item.kind, ShopItemKind::Voucher(_)) && item.cost == 0)
+                    .filter(|item| {
+                        matches!(&item.kind, ShopItemKind::Voucher(_)) && item.cost == 10
+                    })
                     .count();
                 assert_eq!(
-                    free,
+                    added_vouchers,
                     expected["shop_vouchers"].as_array().unwrap().len(),
                     "{id}"
                 );
@@ -168,14 +175,20 @@ fn tag_effects_match_lua_golden_vectors() {
             "tag_coupon" => {
                 run.apply_tag(tag);
                 let shop = run.generate_shop();
-                assert!(shop.items.iter().all(|item| item.cost == 0), "{id}");
+                for item in &shop.items {
+                    if matches!(item.kind, ShopItemKind::Voucher(_)) {
+                        assert!(item.cost > 0, "{id} voucher should not be free");
+                    } else {
+                        assert_eq!(item.cost, 0, "{id}");
+                    }
+                }
             }
             "tag_double" => {
                 run.add_tag(tag);
-                assert!(run.double_tag_next, "{id}");
+                assert_eq!(run.double_tags, 1, "{id}");
                 run.add_tag(TagKind::Handy);
                 assert_eq!(run.money, 16, "{id}");
-                assert!(!run.double_tag_next, "{id}");
+                assert_eq!(run.double_tags, 0, "{id}");
             }
             "tag_juggle" => {
                 run.apply_tag(tag);

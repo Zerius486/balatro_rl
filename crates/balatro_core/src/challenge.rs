@@ -110,7 +110,7 @@ pub struct ChallengeRestriction {
     pub id: String,
     #[serde(default)]
     pub ids: Vec<String>,
-    #[serde(default)]
+    #[serde(default, rename = "type")]
     pub kind: Option<String>,
 }
 
@@ -154,11 +154,37 @@ impl ChallengeDefinition {
             .map(|modifier| modifier.value)
     }
 
+    fn card_ban_matches(entry: &ChallengeRestriction, id: &str) -> bool {
+        let alias = match id {
+            "booster_arcana_normal" => Some("p_arcana_normal_1"),
+            "booster_arcana_jumbo" => Some("p_arcana_jumbo_1"),
+            "booster_arcana_mega" => Some("p_arcana_mega_1"),
+            "booster_celestial_normal" => Some("p_celestial_normal_1"),
+            "booster_celestial_jumbo" => Some("p_celestial_jumbo_1"),
+            "booster_celestial_mega" => Some("p_celestial_mega_1"),
+            "booster_spectral_normal" => Some("p_spectral_normal_1"),
+            "booster_spectral_jumbo" => Some("p_spectral_jumbo_1"),
+            "booster_spectral_mega" => Some("p_spectral_mega_1"),
+            "booster_standard_normal" => Some("p_standard_normal_1"),
+            "booster_standard_jumbo" => Some("p_standard_jumbo_1"),
+            "booster_standard_mega" => Some("p_standard_mega_1"),
+            "booster_buffoon_normal" => Some("p_buffoon_normal_1"),
+            "booster_buffoon_jumbo" => Some("p_buffoon_jumbo_1"),
+            "booster_buffoon_mega" => Some("p_buffoon_mega_1"),
+            _ => None,
+        };
+        entry.id == id
+            || entry.ids.iter().any(|candidate| candidate == id)
+            || alias.is_some_and(|mapped| {
+                entry.id == mapped || entry.ids.iter().any(|candidate| candidate == mapped)
+            })
+    }
+
     pub fn bans_card(&self, id: &str) -> bool {
         self.restrictions
             .banned_cards
             .iter()
-            .any(|entry| entry.id == id || entry.ids.iter().any(|candidate| candidate == id))
+            .any(|entry| Self::card_ban_matches(entry, id))
     }
 
     pub fn bans_tag(&self, id: &str) -> bool {
