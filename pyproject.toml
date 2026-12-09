@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "balatro-rl"
-version = "1.0.1"
+version = "1.0.2"
 description = "Headless Balatro 1.0.1o rules simulator with Rust core and Python bindings"
 readme = "README.md"
 requires-python = ">=3.12"

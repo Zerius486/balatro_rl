@@ -104,7 +104,7 @@ def build_lua(reference: Path, content: dict) -> LuaRuntime:
     base = lua.table_from(
         {
             "key": "c_base",
-            "name": "Base",
+            "name": "Default Base",
             "set": "Default",
             "rarity": 0,
             "cost": 0,

@@ -86,6 +86,22 @@ def build_lua(reference: Path, content: dict) -> LuaRuntime:
           return {states = {visible = true}, parent = {parent = {states = {visible = true}}}, config = {object = {update = function() end, pop_in = function() end, pop_out = function() end}}, update = function() end, juice_up = function() end}
         end
         function UIBox:recalculate() end
+        function clear_card_area(area)
+          if area and area.cards then
+            while #area.cards > 0 do
+              area.cards[#area.cards]:remove()
+            end
+          end
+        end
+        function UIBox:remove()
+          if self == G.shop then
+            clear_card_area(G.shop_jokers)
+            clear_card_area(G.shop_vouchers)
+            clear_card_area(G.shop_booster)
+          elseif self == G.booster_pack then
+            clear_card_area(G.pack_cards)
+          end
+        end
         """
     )
     lua.execute((reference / "card.lua").read_text(encoding="utf-8"))
@@ -230,11 +246,11 @@ def build_lua(reference: Path, content: dict) -> LuaRuntime:
         Card.start_materialize = function() end
         Card.start_dissolve = function(self) self:remove() end
         Card.juice_up = function() end
-        Card.explode = function() end
+        Card.explode = function(self) self:remove() end
         Card.remove = function(self)
           self:remove_from_deck()
           self:remove_from_area()
-          for _, area in ipairs({G.hand, G.jokers, G.consumeables, G.deck, G.shop_jokers, G.shop_booster, G.shop_vouchers}) do
+          for _, area in ipairs({G.hand, G.jokers, G.consumeables, G.deck, G.shop_jokers, G.shop_booster, G.shop_vouchers, G.pack_cards}) do
             if area and area.cards then
               for index = #area.cards, 1, -1 do
                 if area.cards[index] == self then table.remove(area.cards, index) end
@@ -937,7 +953,7 @@ def open_first_pack(lua: LuaRuntime) -> None:
 def skip_opened_pack(lua: LuaRuntime) -> None:
     lua.execute(
         """
-        G.booster_pack = {alignment = {offset = {y = 0}}, remove = function() end}
+        G.booster_pack = {alignment = {offset = {y = 0}}, remove = function() clear_card_area(G.pack_cards) end}
         G.FUNCS.skip_booster({config = {}})
         flush_events()
         """

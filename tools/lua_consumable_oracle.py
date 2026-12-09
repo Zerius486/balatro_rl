@@ -84,8 +84,19 @@ def build_lua(reference: Path, content: dict) -> LuaRuntime:
               end
             end
           end
-          function card:start_dissolve() self:remove_from_area() end
-          function card:shatter() self:remove_from_area() end
+          function card:remove()
+            self:remove_from_deck()
+            self:remove_from_area()
+            if not G.OVERLAY_MENU and G.GAME and G.GAME.used_jokers and self.ability then
+              for key, value in pairs(G.P_CENTERS) do
+                if value.name == self.ability.name and #find_joker(self.ability.name, true) == 0 then
+                  G.GAME.used_jokers[key] = nil
+                end
+              end
+            end
+          end
+          function card:start_dissolve() self:remove() end
+          function card:shatter() self:remove() end
           return card
         end
         """

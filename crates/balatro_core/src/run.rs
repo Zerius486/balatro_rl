@@ -160,7 +160,17 @@ fn shop_item_used_key(item: &ShopItem) -> Option<&'static str> {
     match &item.kind {
         ShopItemKind::Joker(joker) => Some(joker.kind.id()),
         ShopItemKind::Consumable(consumable) => Some(consumable.kind.id()),
-        _ => None,
+        ShopItemKind::Voucher(voucher) => Some(voucher.id()),
+        ShopItemKind::Pack(pack) => Some(pack.id()),
+        ShopItemKind::Card(card) => Some(card.enhancement.id()),
+    }
+}
+
+fn pack_option_used_key(option: &PackOption) -> Option<&'static str> {
+    match option {
+        PackOption::Joker(joker) => Some(joker.kind.id()),
+        PackOption::Consumable(consumable) => Some(consumable.kind.id()),
+        PackOption::Card(card) => Some(card.enhancement.id()),
     }
 }
 
@@ -678,7 +688,7 @@ impl RunState {
             double_tag_on_boss,
             boss_rerolls: 0,
             bosses_used,
-            used_jokers: vec!["c_base".to_string(), "e_base".to_string()],
+            used_jokers: vec!["c_base".to_string()],
             seen_hands: Vec::new(),
             current_hand_type: None,
             first_played_card: None,
@@ -1255,6 +1265,23 @@ impl RunState {
         }
     }
 
+    fn roll_ancient_suit(&mut self, current_state: i64) -> i64 {
+        let current_suit = if current_state > 0 {
+            Suit::from_index((current_state - 1) as u8).unwrap_or(Suit::Spades)
+        } else {
+            Suit::Spades
+        };
+        let others: Vec<Suit> = [Suit::Spades, Suit::Hearts, Suit::Clubs, Suit::Diamonds]
+            .into_iter()
+            .filter(|&suit| suit != current_suit)
+            .collect();
+        let next_suit = others[self
+            .rng
+            .below(&format!("anc{}", self.ante), others.len() as u64)
+            as usize];
+        i64::from(next_suit.index()) + 1
+    }
+
     fn roll_todo_hand(&mut self, current_state: i64) -> i64 {
         let candidates: Vec<PokerHand> = self
             .visible_hands
@@ -1287,6 +1314,9 @@ impl RunState {
             }
             JokerKind::Idol if joker.state == 0 => {
                 joker.state = self.roll_idol_card();
+            }
+            JokerKind::Ancient if joker.state == 0 => {
+                joker.state = self.roll_ancient_suit(0);
             }
             _ => {}
         }
@@ -1868,7 +1898,10 @@ impl RunState {
                     }
                 }
             }
-            if self.hands_left == 0 {
+            if self.round_score >= self.target_score {
+                self.saved_by_mr_bones = false;
+                self.complete_blind();
+            } else if self.hands_left == 0 {
                 if let Some(index) = self
                     .jokers
                     .iter()
@@ -2840,7 +2873,13 @@ impl RunState {
             &mut self.rng,
         );
         self.process_joker_events(events);
-        self.shop = None;
+        if let Some(shop) = self.shop.take() {
+            for item in &shop.items {
+                if let Some(key) = shop_item_used_key(item) {
+                    self.refresh_used_joker(key);
+                }
+            }
+        }
         self.phase = Phase::BlindSelect;
         self.prepare_next_round();
         Ok(())
@@ -3064,24 +3103,9 @@ impl RunState {
             .map(|(i, j)| (i, j.kind, j.state))
             .collect();
         for (index, kind, state) in joker_kinds {
-            match kind {
-                JokerKind::TodoList => {
-                    let next = self.roll_todo_hand(state);
-                    self.jokers[index].state = next;
-                }
-                JokerKind::Mail => {
-                    let next = self.roll_mail_rank();
-                    self.jokers[index].state = next;
-                }
-                JokerKind::Castle => {
-                    let next = self.roll_castle_suit();
-                    self.jokers[index].aux_state = next;
-                }
-                JokerKind::Idol => {
-                    let next = self.roll_idol_card();
-                    self.jokers[index].state = next;
-                }
-                _ => {}
+            if kind == JokerKind::TodoList {
+                let next = self.roll_todo_hand(state);
+                self.jokers[index].state = next;
             }
         }
         self.round_juggle_bonus = 0;
@@ -3144,10 +3168,37 @@ impl RunState {
             {
                 card.played_this_ante = false;
             }
-            if !self.endless && self.ante > WIN_ANTE {
-                self.phase = Phase::Win;
-                return;
+        }
+        let reset_jokers: Vec<(usize, JokerKind, i64)> = self
+            .jokers
+            .iter()
+            .enumerate()
+            .map(|(i, j)| (i, j.kind, j.state))
+            .collect();
+        for (index, kind, state) in reset_jokers {
+            match kind {
+                JokerKind::Idol => {
+                    let next = self.roll_idol_card();
+                    self.jokers[index].state = next;
+                }
+                JokerKind::Mail => {
+                    let next = self.roll_mail_rank();
+                    self.jokers[index].state = next;
+                }
+                JokerKind::Ancient => {
+                    let next = self.roll_ancient_suit(state);
+                    self.jokers[index].state = next;
+                }
+                JokerKind::Castle => {
+                    let next = self.roll_castle_suit();
+                    self.jokers[index].aux_state = next;
+                }
+                _ => {}
             }
+        }
+        if self.blind == BlindKind::Boss && !self.endless && self.ante > WIN_ANTE {
+            self.phase = Phase::Win;
+            return;
         }
         self.phase = Phase::RoundEnd;
     }
@@ -3500,7 +3551,8 @@ impl RunState {
 
 impl RunState {
     fn pick_available<T: Copy>(&mut self, pool: &[Option<T>], key: &str, fallback: T) -> T {
-        if pool.is_empty() {
+        if pool.is_empty() || !pool.iter().any(Option::is_some) {
+            let _ = self.rng.below(key, 1);
             return fallback;
         }
         let mut attempt = 1;
@@ -4219,6 +4271,7 @@ impl RunState {
             ShopItemKind::Pack(pack_kind) => {
                 self.money -= cost;
                 self.shop.as_mut().unwrap().items.remove(index);
+                self.refresh_used_joker(pack_kind.id());
                 if self
                     .challenge
                     .as_ref()
@@ -4239,11 +4292,22 @@ impl RunState {
                 self.on_playing_card_added();
             }
             ShopItemKind::Voucher(voucher) => {
-                self.apply_voucher(voucher);
+                self.money -= cost;
+                self.shop.as_mut().unwrap().items.remove(index);
                 self.refresh_used_joker(voucher.id());
                 if self.voucher == Some(voucher) {
                     self.voucher = None;
                 }
+                self.apply_voucher(voucher);
+                if self
+                    .challenge
+                    .as_ref()
+                    .is_some_and(|challenge| challenge.has_custom("inflation"))
+                {
+                    self.inflation += 1;
+                    self.reprice_shop();
+                }
+                return Ok(());
             }
         }
         self.money -= cost;
@@ -4477,6 +4541,7 @@ impl RunState {
             .unwrap()
             .items
             .iter()
+            .filter(|item| !matches!(item.kind, ShopItemKind::Pack(_) | ShopItemKind::Voucher(_)))
             .filter_map(shop_item_used_key)
             .collect();
         for key in removed_keys {
@@ -5040,10 +5105,6 @@ impl RunState {
                                 })
                                 .map(|(_, joker)| joker.clone())
                                 .collect();
-                            for joker in removed {
-                                self.apply_joker_removal_effects(&joker);
-                                self.refresh_used_joker(joker.kind.id());
-                            }
                             let mut remaining = Vec::new();
                             for (other_index, joker) in self.jokers.iter().enumerate() {
                                 if other_index == index
@@ -5055,6 +5116,10 @@ impl RunState {
                             self.apply_joker_passive_addition(&copy);
                             remaining.push(copy);
                             self.jokers = remaining;
+                            for joker in removed {
+                                self.apply_joker_removal_effects(&joker);
+                                self.refresh_used_joker(joker.kind.id());
+                            }
                         }
                     }
                     SpectralKind::DejaVu => {
@@ -5083,10 +5148,6 @@ impl RunState {
                                 })
                                 .map(|(_, joker)| joker.clone())
                                 .collect();
-                            for joker in removed {
-                                self.apply_joker_removal_effects(&joker);
-                                self.refresh_used_joker(joker.kind.id());
-                            }
                             let mut remaining = Vec::new();
                             for (other_index, joker) in self.jokers.iter().enumerate() {
                                 if other_index == index
@@ -5096,6 +5157,10 @@ impl RunState {
                                 }
                             }
                             self.jokers = remaining;
+                            for joker in removed {
+                                self.apply_joker_removal_effects(&joker);
+                                self.refresh_used_joker(joker.kind.id());
+                            }
                         }
                     }
                     SpectralKind::Trance => {
@@ -5211,8 +5276,8 @@ impl RunState {
         let mut card = self.random_front("sta");
         if self.rng.random(&format!("stdset{}", self.ante)) > 0.6 {
             card.enhancement = self.random_enhancement("sta");
-            self.mark_used_joker(card.enhancement.id());
         }
+        self.mark_used_joker(card.enhancement.id());
         if let Some(edition) =
             self.poll_edition_with_options(&format!("standard_edition{}", self.ante), 2.0, true)
         {
@@ -5238,7 +5303,6 @@ impl RunState {
         if self.illusion {
             if self.rng.random("illusion") > 0.6 {
                 card.enhancement = self.random_enhancement("sho");
-                self.mark_used_joker(card.enhancement.id());
             }
             if self.rng.random("illusion") > 0.8 {
                 let edition = self.rng.random("illusion");
@@ -5251,6 +5315,7 @@ impl RunState {
                 };
             }
         }
+        self.mark_used_joker(card.enhancement.id());
         card
     }
 
@@ -5339,7 +5404,16 @@ impl RunState {
     }
 
     fn close_current_pack(&mut self) {
-        self.pack = None;
+        if let Some(pack) = self.pack.take() {
+            for (index, option) in pack.options.iter().enumerate() {
+                if pack.picked.contains(&index) {
+                    continue;
+                }
+                if let Some(key) = pack_option_used_key(option) {
+                    self.refresh_used_joker(key);
+                }
+            }
+        }
         let mut next_deck = std::mem::take(&mut self.hand);
         next_deck.reverse();
         next_deck.append(&mut self.deck.cards);
@@ -7075,7 +7149,7 @@ mod tests {
     }
 
     #[test]
-    fn shop_reroll_cleans_keys_and_pack_skip_preserves_them() {
+    fn shop_reroll_and_pack_skip_clean_unowned_keys() {
         let mut run = RunState::new_with_deck_balatro("LIFECYCLE", Stake::White, DeckKind::Red);
         run.phase = Phase::Shop;
         run.money = 100;
@@ -7117,7 +7191,7 @@ mod tests {
         run.pack = Some(pack);
         run.skip_pack().unwrap();
         for key in keys {
-            assert!(run.used_joker(key));
+            assert!(!run.used_joker(key));
         }
     }
 
@@ -7950,5 +8024,348 @@ mod tests {
         assert_eq!(psychic_last_hand.phase, Phase::RoundEnd);
         assert!(psychic_last_hand.jokers.is_empty());
         assert!(psychic_last_hand.saved_by_mr_bones);
+    }
+
+    #[test]
+    fn cash_out_reroll_and_pack_lifecycle_clean_used_jokers_without_dropping_owned_cards() {
+        // 1. Owned jokers/consumables remain tracked across reroll & cash_out while unbought shop items are freed.
+        let mut run = RunState::new_with_deck_balatro("OWNKEEP01", Stake::White, DeckKind::Red);
+        run.add_joker(Joker::new(JokerKind::GreedyJoker));
+        let owned_consumable = Consumable::new(ConsumableKind::Tarot(TarotKind::Fool));
+        run.mark_used_joker(owned_consumable.kind.id());
+        run.consumables.push(owned_consumable);
+        run.phase = Phase::Shop;
+        run.money = 100;
+
+        let mut shop_card = Card::new(Rank::Ace, Suit::Spades);
+        shop_card.enhancement = Enhancement::Lucky;
+        run.mark_used_joker(JokerKind::LustyJoker.id());
+        run.mark_used_joker(ConsumableKind::Planet(PokerHand::Pair).id());
+        run.mark_used_joker(VoucherKind::Grabber.id());
+        run.mark_used_joker(BoosterKind::ArcanaNormal.id());
+        run.mark_used_joker(Enhancement::Lucky.id());
+        run.mark_used_joker(JokerKind::GreedyJoker.id());
+        run.mark_used_joker(owned_consumable.kind.id());
+        run.shop = Some(ShopState {
+            items: vec![
+                ShopItem {
+                    kind: ShopItemKind::Joker(Joker::new(JokerKind::LustyJoker)),
+                    cost: 5,
+                    couponed: false,
+                },
+                ShopItem {
+                    kind: ShopItemKind::Consumable(Consumable::new(ConsumableKind::Planet(
+                        PokerHand::Pair,
+                    ))),
+                    cost: 3,
+                    couponed: false,
+                },
+                ShopItem {
+                    kind: ShopItemKind::Card(shop_card),
+                    cost: 2,
+                    couponed: false,
+                },
+                ShopItem {
+                    kind: ShopItemKind::Pack(BoosterKind::ArcanaNormal),
+                    cost: 4,
+                    couponed: false,
+                },
+                ShopItem {
+                    kind: ShopItemKind::Voucher(VoucherKind::Grabber),
+                    cost: 10,
+                    couponed: false,
+                },
+            ],
+            reroll_cost: 5,
+            free_rerolls: 0,
+        });
+
+        run.reroll().unwrap();
+        assert!(!run.used_joker(Enhancement::Lucky.id()));
+        assert!(run.used_joker(BoosterKind::ArcanaNormal.id()));
+        assert!(run.used_joker(VoucherKind::Grabber.id()));
+        assert!(run.used_joker(JokerKind::GreedyJoker.id()));
+        assert!(run.used_joker(owned_consumable.kind.id()));
+
+        let remaining_keys: Vec<&'static str> = run
+            .shop
+            .as_ref()
+            .unwrap()
+            .items
+            .iter()
+            .filter_map(shop_item_used_key)
+            .collect();
+        run.cash_out().unwrap();
+        assert!(run.used_joker(JokerKind::GreedyJoker.id()));
+        assert!(run.used_joker(owned_consumable.kind.id()));
+        assert!(!run.used_joker(BoosterKind::ArcanaNormal.id()));
+        assert!(!run.used_joker(VoucherKind::Grabber.id()));
+        for key in remaining_keys {
+            let owned = run.jokers.iter().any(|j| j.kind.id() == key)
+                || run.consumables.iter().any(|c| c.kind.id() == key);
+            assert_eq!(run.used_joker(key), owned, "leaked shop key {key}");
+        }
+
+        // 2. Buying a pack frees its own booster_* key immediately, and picking frees unpicked pack options.
+        let mut pack_run =
+            RunState::new_with_deck_balatro("PACKBUY01", Stake::White, DeckKind::Red);
+        pack_run.phase = Phase::Shop;
+        pack_run.money = 50;
+        pack_run.mark_used_joker(BoosterKind::BuffoonNormal.id());
+        pack_run.shop = Some(ShopState {
+            items: vec![ShopItem {
+                kind: ShopItemKind::Pack(BoosterKind::BuffoonNormal),
+                cost: 4,
+                couponed: false,
+            }],
+            reroll_cost: 5,
+            free_rerolls: 0,
+        });
+        pack_run.buy(0).unwrap();
+        assert!(!pack_run.used_joker(BoosterKind::BuffoonNormal.id()));
+        let options = pack_run.pack.as_ref().unwrap().options.clone();
+        assert_eq!(options.len(), 2);
+        let picked_key = match &options[0] {
+            PackOption::Joker(joker) => joker.kind.id(),
+            _ => panic!("expected Buffoon joker option"),
+        };
+        let unpicked_key = match &options[1] {
+            PackOption::Joker(joker) => joker.kind.id(),
+            _ => panic!("expected Buffoon joker option"),
+        };
+        pack_run.open_pack(0).unwrap();
+        assert_eq!(pack_run.phase, Phase::Shop);
+        assert!(pack_run.used_joker(picked_key));
+        if unpicked_key != picked_key {
+            assert!(!pack_run.used_joker(unpicked_key));
+        }
+    }
+
+    #[test]
+    fn pick_available_exhausted_pool_uses_fallback_without_hanging() {
+        let mut run = RunState::new_with_deck_balatro("EXHAUST01", Stake::White, DeckKind::Red);
+        for hand in PokerHand::ALL {
+            run.mark_used_joker(ConsumableKind::Planet(hand).id());
+        }
+        for tarot in TarotKind::ALL {
+            run.mark_used_joker(ConsumableKind::Tarot(tarot).id());
+        }
+        for joker in JokerKind::ALL {
+            if joker.rarity() == Rarity::Common {
+                run.mark_used_joker(joker.id());
+            }
+        }
+
+        let planet = run.random_planet_with_append("", false);
+        assert_eq!(planet, ConsumableKind::Planet(PokerHand::HighCard));
+        let tarot = run.random_tarot_with_append("", false);
+        assert_eq!(tarot, ConsumableKind::Tarot(TarotKind::Strength));
+        let joker = run.random_joker_with_append(Some("sho"), Some(0.1), false);
+        assert_eq!(joker, JokerKind::Joker);
+
+        let RunRng::Balatro(rng) = &run.rng else {
+            panic!("expected balatro rng");
+        };
+        assert!(rng.states.contains_key("Planet1"));
+        assert!(rng.states.contains_key("Tarot1"));
+        assert!(rng.states.contains_key("Joker1sho1"));
+        assert!(!rng.states.contains_key("Planet1_resample2"));
+    }
+
+    #[test]
+    fn boss_defeat_resets_mail_castle_idol_and_ancient_after_ante_increment() {
+        let mut run = RunState::new_with_deck_balatro("RESETANT2", Stake::White, DeckKind::Red);
+        run.add_joker(Joker::new(JokerKind::Mail));
+        run.add_joker(Joker::new(JokerKind::Castle));
+        run.add_joker(Joker::new(JokerKind::Idol));
+        run.add_joker(Joker::new(JokerKind::Ancient));
+
+        let initial_ancient_state = run.jokers[3].state;
+        assert!((1..=4).contains(&initial_ancient_state));
+        {
+            let RunRng::Balatro(rng) = &run.rng else {
+                panic!("expected balatro rng");
+            };
+            assert!(rng.states.contains_key("anc1"));
+        }
+
+        run.blind = BlindKind::Boss;
+        run.blind_on_deck = BlindKind::Boss;
+        run.select_blind().unwrap();
+        run.round_score = run.target_score;
+        run.play(&[0]).unwrap();
+
+        assert_eq!(run.ante, 2);
+        assert_eq!(run.phase, Phase::RoundEnd);
+        let next_ancient_state = run.jokers[3].state;
+        assert!((1..=4).contains(&next_ancient_state));
+        assert_ne!(next_ancient_state, initial_ancient_state);
+        {
+            let RunRng::Balatro(rng) = &run.rng else {
+                panic!("expected balatro rng");
+            };
+            assert!(rng.states.contains_key("mail2"));
+            assert!(rng.states.contains_key("cas2"));
+            assert!(rng.states.contains_key("idol2"));
+            assert!(rng.states.contains_key("anc2"));
+            assert!(!rng.states.contains_key("anc"));
+        }
+
+        // Ante 8 Boss win also rolls Ante 9 keys before returning Phase::Win so Endless has fresh targets.
+        run.ante = WIN_ANTE;
+        run.blind_ante = WIN_ANTE;
+        run.blind = BlindKind::Boss;
+        run.blind_on_deck = BlindKind::Boss;
+        run.phase = Phase::BlindSelect;
+        run.select_blind().unwrap();
+        run.round_score = run.target_score;
+        run.play(&[0]).unwrap();
+        assert_eq!(run.phase, Phase::Win);
+        assert_eq!(run.ante, WIN_ANTE + 1);
+        run.enter_endless().unwrap();
+        assert_eq!(run.phase, Phase::RoundEnd);
+        let RunRng::Balatro(rng) = &run.rng else {
+            panic!("expected balatro rng");
+        };
+        assert!(rng.states.contains_key("mail9"));
+        assert!(rng.states.contains_key("cas9"));
+        assert!(rng.states.contains_key("idol9"));
+        assert!(rng.states.contains_key("anc9"));
+    }
+
+    #[test]
+    fn hand_debuffed_wins_when_round_score_already_meets_target() {
+        let mut run = RunState::new(1);
+        run.boss = BossId::Mouth;
+        run.blind = BlindKind::Boss;
+        run.blind_on_deck = BlindKind::Boss;
+        run.select_blind().unwrap();
+        run.current_hand_type = Some(PokerHand::Pair);
+        run.hands_left = 1;
+        run.target_score = 500.0;
+        run.round_score = 500.0;
+        run.deck.cards.clear();
+        run.hand = vec![
+            Card::new(Rank::Two, Suit::Clubs),
+            Card::new(Rank::Seven, Suit::Diamonds),
+        ];
+
+        let score = run.play(&[0, 1]).unwrap();
+        assert_eq!(score.score, 0.0);
+        assert_eq!(run.phase, Phase::RoundEnd);
+        assert!(!run.saved_by_mr_bones);
+        assert_eq!(run.stats.blinds_won, 1);
+    }
+
+    #[test]
+    fn buying_overstock_removes_voucher_without_deleting_shop_pack() {
+        let mut run = RunState::new_with_deck_balatro("OVERSTOCK01", Stake::White, DeckKind::Red);
+        run.phase = Phase::Shop;
+        run.money = 50;
+        run.voucher = Some(VoucherKind::OverstockNorm);
+        run.mark_used_joker(JokerKind::GreedyJoker.id());
+        run.mark_used_joker(BoosterKind::StandardJumbo.id());
+        run.mark_used_joker(VoucherKind::OverstockNorm.id());
+        run.shop = Some(ShopState {
+            items: vec![
+                ShopItem {
+                    kind: ShopItemKind::Joker(Joker::new(JokerKind::GreedyJoker)),
+                    cost: 5,
+                    couponed: false,
+                },
+                ShopItem {
+                    kind: ShopItemKind::Pack(BoosterKind::StandardJumbo),
+                    cost: 6,
+                    couponed: false,
+                },
+                ShopItem {
+                    kind: ShopItemKind::Voucher(VoucherKind::OverstockNorm),
+                    cost: 10,
+                    couponed: false,
+                },
+            ],
+            reroll_cost: 5,
+            free_rerolls: 0,
+        });
+
+        run.buy(2).unwrap();
+        let items = &run.shop.as_ref().unwrap().items;
+        assert_eq!(items.len(), 3);
+        assert!(
+            !items
+                .iter()
+                .any(|item| matches!(item.kind, ShopItemKind::Voucher(VoucherKind::OverstockNorm)))
+        );
+        assert!(
+            items.iter().any(|item| {
+                matches!(item.kind, ShopItemKind::Pack(BoosterKind::StandardJumbo))
+            })
+        );
+        assert!(run.voucher.is_none());
+        assert!(!run.used_joker(VoucherKind::OverstockNorm.id()));
+
+        run.cash_out().unwrap();
+        assert!(!run.used_joker(BoosterKind::StandardJumbo.id()));
+        assert!(!run.used_joker(VoucherKind::OverstockNorm.id()));
+        assert!(!run.used_joker(JokerKind::GreedyJoker.id()));
+    }
+
+    #[test]
+    fn hex_and_ankh_release_destroyed_jokers_from_used_jokers() {
+        // 1. Hex destroys non-selected non-Eternal Jokers (including shop/editioned) and keeps Eternal/chosen keys.
+        let mut hex_run = RunState::new_with_deck_balatro("HEXCLEAN1", Stake::White, DeckKind::Red);
+        hex_run.phase = Phase::Shop;
+        hex_run.add_joker(Joker::new(JokerKind::Satellite));
+        let mut foil_non_eternal = Joker::new(JokerKind::GreedyJoker);
+        foil_non_eternal.edition = Edition::Foil;
+        hex_run.add_joker(foil_non_eternal);
+        let mut foil_eternal = Joker::new(JokerKind::ShootTheMoon);
+        foil_eternal.edition = Edition::Foil;
+        foil_eternal.stickers.push(Sticker::Eternal);
+        hex_run.add_joker(foil_eternal);
+        hex_run
+            .consumables
+            .push(Consumable::new(ConsumableKind::Spectral(SpectralKind::Hex)));
+
+        hex_run.use_consumable(0, &[]).unwrap();
+        assert_eq!(hex_run.jokers.len(), 2);
+        assert_eq!(hex_run.jokers[0].kind, JokerKind::Satellite);
+        assert_eq!(hex_run.jokers[0].edition, Edition::Polychrome);
+        assert_eq!(hex_run.jokers[1].kind, JokerKind::ShootTheMoon);
+        assert!(hex_run.used_joker(JokerKind::Satellite.id()));
+        assert!(hex_run.used_joker(JokerKind::ShootTheMoon.id()));
+        assert!(!hex_run.used_joker(JokerKind::GreedyJoker.id()));
+
+        // 2. Ankh destroys all other non-Eternal Jokers and releases their keys while keeping copied & Eternal keys.
+        let mut ankh_run =
+            RunState::new_with_deck_balatro("ANKHCLEAN1", Stake::White, DeckKind::Red);
+        ankh_run.phase = Phase::Shop;
+        ankh_run.joker_slots = 5;
+        ankh_run.add_joker(Joker::new(JokerKind::Joker));
+        ankh_run.add_joker(Joker::new(JokerKind::LustyJoker));
+        let mut eternal_greedy = Joker::new(JokerKind::GreedyJoker);
+        eternal_greedy.stickers.push(Sticker::Eternal);
+        ankh_run.add_joker(eternal_greedy);
+        ankh_run
+            .consumables
+            .push(Consumable::new(ConsumableKind::Spectral(
+                SpectralKind::Ankh,
+            )));
+
+        ankh_run.use_consumable(0, &[]).unwrap();
+        let mut removed_count = 0;
+        for kind in [
+            JokerKind::Joker,
+            JokerKind::LustyJoker,
+            JokerKind::GreedyJoker,
+        ] {
+            let owned = ankh_run.jokers.iter().any(|j| j.kind == kind);
+            assert_eq!(ankh_run.used_joker(kind.id()), owned);
+            if !owned {
+                removed_count += 1;
+            }
+        }
+        assert!(removed_count >= 1);
+        assert!(ankh_run.used_joker(JokerKind::GreedyJoker.id()));
     }
 }

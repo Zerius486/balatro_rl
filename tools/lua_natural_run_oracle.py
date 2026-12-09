@@ -386,7 +386,7 @@ def lua_pick_pack(lua: LuaRuntime, index: int) -> None:
           G.STATE = G.STATES.SHOP
           G.FUNCS.draw_from_hand_to_deck()
           flush_events()
-          G.pack_cards.cards = {}
+          clear_card_area(G.pack_cards)
         end
         """
     )
@@ -410,7 +410,7 @@ def lua_use_pack_target(lua: LuaRuntime, indices: list[int]) -> None:
           G.STATE = G.STATES.SHOP
           G.FUNCS.draw_from_hand_to_deck()
           flush_events()
-          G.pack_cards.cards = {}
+          clear_card_area(G.pack_cards)
         end
         """
     )
@@ -739,7 +739,7 @@ def generate_action_case(
             if not bought:
                 lua.execute(
                     "G.FUNCS.toggle_shop({}); flush_events(); "
-                    "G.shop_jokers.cards = {}; G.shop_vouchers.cards = {}; G.shop_booster.cards = {}"
+                    "clear_card_area(G.shop_jokers); clear_card_area(G.shop_vouchers); clear_card_area(G.shop_booster)"
                 )
                 record({"kind": "cash_out"})
         elif state == 15:
@@ -788,9 +788,9 @@ def generate_action_case(
                 break
             if not picked:
                 lua.execute(
-                    "G.booster_pack = {alignment = {offset = {y = 0}}, remove = function() end}; "
+                    "G.booster_pack = {alignment = {offset = {y = 0}}, remove = function() clear_card_area(G.pack_cards) end}; "
                     "G.FUNCS.skip_booster({config = {}}); flush_events(); "
-                    "G.FUNCS.draw_from_hand_to_deck(); flush_events(); G.pack_cards.cards = {}"
+                    "G.FUNCS.draw_from_hand_to_deck(); flush_events(); clear_card_area(G.pack_cards)"
                 )
                 record({"kind": "skip_pack"})
         else:

@@ -1592,12 +1592,6 @@ pub fn trigger_jokers(
                     events.push(JokerEvent::GrosMichelExtinct);
                 }
             }
-            (JokerKind::Ancient, JokerHook::EndRound) => {
-                let current_suit = (joker.state.saturating_sub(1)) as u8;
-                let others: Vec<u8> = (0..4).filter(|&s| s != current_suit).collect();
-                let next_suit = others[rng.below("anc", others.len() as u64) as usize];
-                joker.state = i64::from(next_suit) + 1;
-            }
             (JokerKind::Selzer, JokerHook::AfterHand) if joker.state > 0 => {
                 joker.state -= 1;
                 if joker.state == 0 {
