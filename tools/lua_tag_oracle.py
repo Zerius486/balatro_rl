@@ -114,7 +114,7 @@ def reset_tag_game(lua: LuaRuntime, seed: str) -> None:
                 "l_mult": 1,
                 "played": 1,
                 "played_this_round": 0,
-                "visible": True,
+                "visible": hand not in {"Flush Five", "Flush House", "Five of a Kind"},
             }
         )
     lua.execute(
@@ -243,7 +243,7 @@ def generate(reference: Path, content_path: Path) -> dict:
             lua.execute(
                 """
                 function choose_orbital_hand()
-                  local hands = {'High Card','Pair','Two Pair','Three of a Kind','Straight','Flush','Full House','Four of a Kind','Straight Flush','Five of a Kind','Flush House','Flush Five'}
+                  local hands = {'High Card','Pair','Two Pair','Three of a Kind','Straight','Flush','Full House','Four of a Kind','Straight Flush'}
                   return pseudorandom_element(hands, pseudoseed('orbital'))
                 end
                 """

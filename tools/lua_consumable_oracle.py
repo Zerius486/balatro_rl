@@ -334,6 +334,7 @@ def generate(reference: Path, content_path: Path) -> dict:
             make_joker(lua, "j_blue_joker")
             consumable.ability.money = 3
         try:
+            lua.globals().G.consumeables.remove_card(lua.globals().G.consumeables, consumable)
             consumable.use_consumeable(consumable, lua.globals().G.consumeables)
         except Exception as error:
             raise RuntimeError(f"consumable {key} failed") from error

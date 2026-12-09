@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 from balatro_lua_source import materialize_reference
@@ -21,15 +22,11 @@ def build_lua(reference: Path, content: dict) -> LuaRuntime:
         """
         G = {
           GAME = {}, P_CENTERS = {}, P_JOKER_RARITY_POOLS = {},
-          P_CENTER_POOLS = {}, P_CARDS = {}, ARGS = {TEMP_POOL = {}},
+          P_CENTER_POOLS = {}, P_CARDS = {}, playing_cards = {}, ARGS = {TEMP_POOL = {}},
           SETTINGS = {}, C = {}, I = {CARD = {}}
         }
         EMPTY = function() return {} end
-        SHOWMAN = false
-        find_joker = function(name)
-          if name == 'Showman' and SHOWMAN then return {1} end
-          return {}
-        end
+        find_joker = function() return {} end
         delay = function() end
         localize = function(value) return value end
         """
@@ -38,10 +35,11 @@ def build_lua(reference: Path, content: dict) -> LuaRuntime:
     lua.execute((reference / "functions/common_events.lua").read_text(encoding="utf-8"))
     lua.execute(
         """
+        local _real_find_joker = find_joker
         SHOWMAN = false
-        find_joker = function(name)
+        find_joker = function(name, non_debuff)
           if name == 'Showman' and SHOWMAN then return {1} end
-          return {}
+          return _real_find_joker(name, non_debuff)
         end
         check_for_unlock = function() end
         function Card(x, y, w, h, front, center, args)
@@ -60,8 +58,12 @@ def build_lua(reference: Path, content: dict) -> LuaRuntime:
           end
           for key, value in pairs(center.config or {}) do card.ability[key] = value end
           function card:set_edition(edition) self.edition = edition end
-          function card:set_eternal(value) self.eternal = value end
-          function card:set_perishable(value) self.perishable = value end
+          function card:set_eternal(value)
+            if self.config.center.eternal_compat ~= false then self.eternal = value end
+          end
+          function card:set_perishable(value)
+            if self.config.center.perishable_compat ~= false then self.perishable = value end
+          end
           function card:set_rental(value) self.rental = value end
           function card:set_seal(value) self.seal = value end
           function card:start_materialize() end
@@ -89,6 +91,15 @@ def build_lua(reference: Path, content: dict) -> LuaRuntime:
             }
         )
         center.config = lua.table_from(config)
+        raw = item.get("raw") or ""
+        for field in ("enhancement_gate", "yes_pool_flag", "no_pool_flag"):
+            match = re.search(rf"{field}\s*=\s*['\"]([^'\"]+)['\"]", raw)
+            if match:
+                center[field] = match.group(1)
+        for field in ("eternal_compat", "perishable_compat", "blueprint_compat"):
+            match = re.search(rf"{field}\s*=\s*(true|false)", raw)
+            if match:
+                center[field] = match.group(1) == "true"
         lua.globals().G.P_CENTERS[item["id"]] = center
     base = lua.table_from(
         {
@@ -220,7 +231,7 @@ def generate(reference: Path, content_path: Path) -> dict:
         lua.execute(
             """
             G.GAME = {
-              round_resets = {ante = 1}, used_jokers = {}, banned_keys = {},
+              round_resets = {ante = 1}, used_jokers = {}, banned_keys = {}, pool_flags = {},
               edition_rate = 1,
               modifiers = {
                 enable_eternals_in_shop = true,

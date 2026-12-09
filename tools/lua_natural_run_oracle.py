@@ -437,9 +437,11 @@ def lua_play_indices(lua: LuaRuntime, indices: list[int]) -> None:
         end
         G.FUNCS.play_cards_from_highlighted()
         flush_events()
-        G.STATE = G.STATES.DRAW_TO_HAND
-        G.FUNCS.draw_from_deck_to_hand()
-        flush_events()
+        if G.GAME.chips - G.GAME.blind.chips < 0 and G.GAME.current_round.hands_left >= 1 then
+          G.STATE = G.STATES.DRAW_TO_HAND
+          G.FUNCS.draw_from_deck_to_hand()
+          flush_events()
+        end
         """
     )
 

@@ -12,6 +12,7 @@ import random
 import struct
 from pathlib import Path
 
+from balatro_lua_source import materialize_reference
 from lupa.luajit21 import LuaRuntime
 from oracle_utils import write_json
 
@@ -206,17 +207,30 @@ def generate_shop_rng(reference: Path, content_path: Path) -> dict:
         lua.globals().set_seed(seed)
         return str(lua.globals().pick(lua.table_from(pool), key))
 
+    initial_gated = {
+        "j_steel_joker",
+        "j_stone",
+        "j_lucky_cat",
+        "j_ticket",
+        "j_glass",
+        "j_cavendish",
+    }
     rarity_cases = []
     for seed, rarity in [("SHOP0000", 2), ("SHOP0001", 1), ("SHOP0006", 3)]:
-        pool = sorted(
+        raw_pool = sorted(
             [item["id"] for item in content["jokers"] if item["rarity"] == rarity],
             key=lambda content_id: next(
                 item["order"] for item in content["jokers"] if item["id"] == content_id
             ),
         )
+        pool = ["UNAVAILABLE" if item in initial_gated else item for item in raw_pool]
         first = pick(seed, pool, f"Joker{rarity}sho1")
+        first_attempt = 2
+        while first == "UNAVAILABLE":
+            first = pick(seed, pool, f"Joker{rarity}sho1_resample{first_attempt}")
+            first_attempt += 1
         unavailable = pool.copy()
-        unavailable[pool.index(first)] = "UNAVAILABLE"
+        unavailable[raw_pool.index(first)] = "UNAVAILABLE"
         second = pick(seed, unavailable, f"Joker{rarity}sho1")
         attempt = 2
         while second == "UNAVAILABLE":
@@ -291,12 +305,13 @@ def main() -> None:
         default=Path("crates/balatro_core/data"),
     )
     args = parser.parse_args()
+    reference = materialize_reference(args.reference)
     args.output.mkdir(parents=True, exist_ok=True)
-    write_json(args.output / "rng_golden.json", generate_rng(args.reference))
-    write_json(args.output / "poker_golden.json", generate_poker(args.reference))
+    write_json(args.output / "rng_golden.json", generate_rng(reference))
+    write_json(args.output / "poker_golden.json", generate_poker(reference))
     write_json(
         args.output / "shop_rng_golden.json",
-        generate_shop_rng(args.reference, args.output / "content.json"),
+        generate_shop_rng(reference, args.output / "content.json"),
     )
 
 
