@@ -300,7 +300,11 @@ pub struct RunState {
     #[serde(default)]
     pub saved_by_mr_bones: bool,
     #[serde(default)]
+    pub pending_cashout: Option<i32>,
+    #[serde(default)]
     pub last_blind_was_showdown: bool,
+    #[serde(default)]
+    pub ox_target_hand: Option<PokerHand>,
     #[serde(default)]
     pub joker_sold_this_blind: bool,
     #[serde(default)]
@@ -716,7 +720,9 @@ impl RunState {
             first_shop_buffoon: false,
             gros_michel_extinct: false,
             saved_by_mr_bones: false,
+            pending_cashout: None,
             last_blind_was_showdown: false,
+            ox_target_hand: None,
             joker_sold_this_blind: false,
             crimson_heart_joker_index: None,
             jokers_flipped: false,
@@ -1804,6 +1810,7 @@ impl RunState {
         let mut score = score_hand_with_rules(&cards, &self.hand_levels, rules);
         let canonical_hand = score.hand.canonical();
         let most_played_before = self.most_played_hand();
+        let ox_target = self.ox_target_hand.unwrap_or(most_played_before);
         let played_is_most_played = self.is_most_played_hand_for_obelisk(canonical_hand);
 
         // debuff_hand 阶段（The Psychic / The Eye / The Mouth 令本手 0 分但不阻止出牌；The Arm / The Ox 在计分前生效）
@@ -1830,7 +1837,7 @@ impl RunState {
                     boss_ability_triggered = true;
                     self.hand_levels.level_down(canonical_hand);
                 }
-                BossId::Ox if canonical_hand == most_played_before => {
+                BossId::Ox if canonical_hand == ox_target => {
                     boss_ability_triggered = true;
                     self.money = 0;
                 }
@@ -1861,8 +1868,7 @@ impl RunState {
                     }
                 }
             }
-            self.draw_cards_after_action(true);
-            if self.hands_left == 0 || self.hand.is_empty() {
+            if self.hands_left == 0 {
                 if let Some(index) = self
                     .jokers
                     .iter()
@@ -1875,6 +1881,11 @@ impl RunState {
                     self.saved_by_mr_bones = true;
                     self.complete_blind();
                 } else {
+                    self.phase = Phase::GameOver;
+                }
+            } else {
+                self.draw_cards_after_action(true);
+                if self.hand.is_empty() {
                     self.phase = Phase::GameOver;
                 }
             }
@@ -2286,20 +2297,7 @@ impl RunState {
         } else {
             self.draw_cards_after_action(true);
             if self.hand.is_empty() {
-                if let Some(index) = self
-                    .jokers
-                    .iter()
-                    .position(|joker| joker.kind == JokerKind::MrBones && !joker.debuffed)
-                    && self.round_score >= self.target_score * 0.25
-                {
-                    let joker = self.jokers.remove(index);
-                    self.apply_joker_removal_effects(&joker);
-                    self.refresh_used_joker(joker.kind.id());
-                    self.saved_by_mr_bones = true;
-                    self.complete_blind();
-                } else {
-                    self.phase = Phase::GameOver;
-                }
+                self.phase = Phase::GameOver;
             }
         }
         Ok(score)
@@ -2773,9 +2771,7 @@ impl RunState {
         Ok(())
     }
 
-    /// 结算回合奖励、利息、剩余手牌和下一阶段商店生成。
-    pub fn continue_run(&mut self) -> Result<(), RunError> {
-        self.require_phase(Phase::RoundEnd)?;
+    fn compute_round_cashout(&mut self) -> i32 {
         let joker_bonus = joker_round_dollar_bonus(&self.jokers, &self.joker_context());
         let interest = if self.no_interest || self.money < 5 {
             0
@@ -2808,7 +2804,17 @@ impl RunState {
         } else {
             0
         };
-        self.money += self.blind_reward() + interest + remaining + investment + joker_bonus;
+        self.blind_reward() + interest + remaining + investment + joker_bonus
+    }
+
+    /// 结算回合奖励、利息、剩余手牌和下一阶段商店生成。
+    pub fn continue_run(&mut self) -> Result<(), RunError> {
+        self.require_phase(Phase::RoundEnd)?;
+        let payout = self
+            .pending_cashout
+            .take()
+            .unwrap_or_else(|| self.compute_round_cashout());
+        self.money += payout;
         self.saved_by_mr_bones = false;
         self.hands_left = self.base_hands.max(1);
         self.discards_left = self.base_discards;
@@ -2844,8 +2850,12 @@ impl RunState {
         self.phase = Phase::Playing;
         self.round_score = 0.0;
         self.saved_by_mr_bones = false;
+        self.pending_cashout = None;
         self.last_blind_was_showdown =
             self.blind == BlindKind::Boss && self.boss.definition().showdown;
+        if self.boss_active() && self.boss == BossId::Ox && self.ox_target_hand.is_none() {
+            self.ox_target_hand = Some(self.most_played_hand());
+        }
         self.joker_sold_this_blind = false;
         self.forced_card_serial = None;
         self.forced_card_id = None;
@@ -2958,7 +2968,7 @@ impl RunState {
                     }
                 }
                 BlindKind::Big => 4,
-                BlindKind::Boss if self.last_blind_was_showdown || self.ante == WIN_ANTE => 8,
+                BlindKind::Boss if self.last_blind_was_showdown => 8,
                 BlindKind::Boss => 5,
             }
         }
@@ -2968,6 +2978,8 @@ impl RunState {
         self.stats.blinds_won += 1;
         self.stats.rounds_played += 1;
         self.stats.unused_discards += self.discards_left;
+        self.last_blind_was_showdown =
+            self.blind == BlindKind::Boss && self.boss.definition().showdown;
         self.jokers_flipped = false;
         self.fish_prepped = false;
         self.forced_card_serial = None;
@@ -3076,6 +3088,8 @@ impl RunState {
         if self.blind == BlindKind::Boss && self.double_tag_on_boss {
             self.add_tag(TagKind::Double);
         }
+        let cashout = self.compute_round_cashout();
+        self.pending_cashout = Some(cashout);
         if self.blind != BlindKind::Boss {
             self.blind_on_deck = match self.blind {
                 BlindKind::Small => BlindKind::Big,
@@ -3113,6 +3127,7 @@ impl RunState {
                 }
             }
             self.ante += 1;
+            self.ox_target_hand = Some(self.most_played_hand());
             if self.vouchers.contains(&VoucherKind::DirectorsCut)
                 && !self.vouchers.contains(&VoucherKind::Retcon)
             {
@@ -5610,6 +5625,8 @@ impl RunState {
             "boss": self.boss.name(),
             "boss_effect": self.boss.effect(),
             "boss_disabled": self.boss_disabled(),
+            "pending_cashout": self.pending_cashout,
+            "ox_target_hand": self.ox_target_hand.map(|hand| hand.name()),
             "jokers_flipped": self.jokers_flipped,
             "forced_card_index": forced_card_index,
             "forced_card_serial": self.forced_card_serial,
@@ -7787,5 +7804,151 @@ mod tests {
         vrun.blind = BlindKind::Boss;
         vrun.complete_blind();
         assert_eq!(vrun.boss_rerolls, 1);
+    }
+
+    #[test]
+    fn settlement_fixes_ante_seven_boss_frozen_round_end_ox_lock_and_deck_out_mr_bones() {
+        // 1. Ante 7 normal Boss (The Mouth) pays $5 (not $8 Showdown) even after ante increments to 8.
+        let mut a7 = RunState::new(1);
+        a7.ante = 7;
+        a7.blind_ante = 7;
+        a7.blind = BlindKind::Boss;
+        a7.blind_on_deck = BlindKind::Boss;
+        a7.boss = BossId::Mouth;
+        a7.money = 25;
+        a7.select_blind().unwrap();
+        a7.hands_left = 1;
+        a7.target_score = 1.0;
+        a7.play(&[0]).unwrap();
+        assert_eq!(a7.phase, Phase::RoundEnd);
+        assert_eq!(a7.ante, 8);
+        assert!(!a7.last_blind_was_showdown);
+        assert_eq!(a7.pending_cashout, Some(10)); // $5 Boss + $5 interest ($25/5) + 0 hands
+        a7.continue_run().unwrap();
+        assert_eq!(a7.money, 35);
+
+        // Ante 8 Showdown Boss (Amber Acorn) pays $8.
+        let mut a8 = RunState::new(1);
+        a8.ante = WIN_ANTE;
+        a8.blind_ante = WIN_ANTE;
+        a8.endless = true;
+        a8.blind = BlindKind::Boss;
+        a8.blind_on_deck = BlindKind::Boss;
+        a8.boss = BossId::FinalAcorn;
+        a8.money = 0;
+        a8.hands_left = 0;
+        a8.complete_blind();
+        assert!(a8.last_blind_was_showdown);
+        assert_eq!(a8.pending_cashout, Some(8));
+
+        // 2. RoundEnd freezes pending_cashout so selling Jokers / using Hermit does not alter it.
+        let mut re = RunState::new(1);
+        re.blind = BlindKind::Big;
+        re.blind_on_deck = BlindKind::Big;
+        re.money = 25;
+        re.jokers.push(Joker::new(JokerKind::Golden));
+        re.jokers.push(Joker::new(JokerKind::ToTheMoon));
+        re.consumables
+            .push(Consumable::new(ConsumableKind::Tarot(TarotKind::Hermit)));
+        re.select_blind().unwrap();
+        re.target_score = 1.0;
+        re.play(&[0]).unwrap();
+        assert_eq!(re.phase, Phase::RoundEnd);
+        // $4 Big Blind + $3 hands_left + $10 interest (2 * $5) + $4 Golden = $21.
+        assert_eq!(re.pending_cashout, Some(21));
+        assert_eq!(re.observation()["pending_cashout"], 21);
+        re.sell_joker(1).unwrap();
+        re.sell_joker(0).unwrap();
+        re.use_consumable(0, &[]).unwrap();
+        assert_eq!(re.pending_cashout, Some(21));
+        let before_continue = re.money;
+        assert!(before_continue > 25);
+        re.continue_run().unwrap();
+        assert_eq!(re.money, before_continue + 21);
+        assert_eq!(re.pending_cashout, None);
+
+        // 3. The Ox locks target hand after previous Boss Blind and ignores mid-round overtaking.
+        let mut ox = RunState::new(1);
+        ox.hand_play_counts[PokerHand::Pair.index() as usize] = 2;
+        ox.hand_play_counts[PokerHand::HighCard.index() as usize] = 1;
+        ox.blind = BlindKind::Boss;
+        ox.complete_blind();
+        ox.continue_run().unwrap();
+        ox.cash_out().unwrap();
+        assert_eq!(ox.ox_target_hand, Some(PokerHand::Pair));
+        ox.blind = BlindKind::Boss;
+        ox.blind_on_deck = BlindKind::Boss;
+        ox.boss = BossId::Ox;
+        ox.money = 20;
+        ox.select_blind().unwrap();
+        ox.target_score = 1_000_000.0;
+        assert_eq!(ox.observation()["ox_target_hand"], "Pair");
+        // Put 3 distinct low cards + an Ace Pair in hand and clear deck so hand stays controlled.
+        ox.deck.cards.clear();
+        let mut c1 = Card::new(Rank::Two, Suit::Clubs);
+        c1.serial_id = 1;
+        let mut c2 = Card::new(Rank::Three, Suit::Diamonds);
+        c2.serial_id = 2;
+        let mut c3 = Card::new(Rank::Five, Suit::Hearts);
+        c3.serial_id = 3;
+        let mut p1 = Card::new(Rank::Ace, Suit::Spades);
+        p1.serial_id = 4;
+        let mut p2 = Card::new(Rank::Ace, Suit::Hearts);
+        p2.serial_id = 5;
+        ox.hand = vec![p1, p2, c1, c2, c3];
+        ox.play(&[4]).unwrap(); // HighCard total becomes 2 (tied)
+        assert_eq!(ox.money, 20);
+        ox.play(&[3]).unwrap(); // HighCard total becomes 3 (> Pair=2!)
+        assert_eq!(ox.money, 20);
+        ox.play(&[2]).unwrap(); // HighCard total becomes 4 (still NOT Ox target)
+        assert_eq!(ox.money, 20);
+        assert_eq!(ox.hand.len(), 2);
+        ox.play(&[0, 1]).unwrap(); // Playing locked Pair triggers The Ox ($0)
+        assert_eq!(ox.money, 0);
+
+        // 4. Deck-out with hands_left > 0 does NOT trigger Mr. Bones; Psychic hands_left == 0 DOES.
+        let mut deck_out = RunState::new(1);
+        deck_out.select_blind().unwrap();
+        deck_out.target_score = 100.0;
+        deck_out.round_score = 50.0;
+        deck_out.jokers.push(Joker::new(JokerKind::MrBones));
+        deck_out.deck.cards.clear();
+        deck_out.hand = vec![Card::new(Rank::Two, Suit::Clubs)];
+        deck_out.play(&[0]).unwrap();
+        assert_eq!(deck_out.phase, Phase::GameOver);
+        assert_eq!(deck_out.jokers.len(), 1);
+        assert!(!deck_out.saved_by_mr_bones);
+
+        let mut psychic_deck_out = RunState::new(1);
+        psychic_deck_out.boss = BossId::Psychic;
+        psychic_deck_out.blind = BlindKind::Boss;
+        psychic_deck_out.blind_on_deck = BlindKind::Boss;
+        psychic_deck_out.select_blind().unwrap();
+        psychic_deck_out.hands_left = 2;
+        psychic_deck_out.target_score = 100.0;
+        psychic_deck_out.round_score = 50.0;
+        psychic_deck_out.jokers.push(Joker::new(JokerKind::MrBones));
+        psychic_deck_out.deck.cards.clear();
+        psychic_deck_out.hand = vec![Card::new(Rank::Two, Suit::Clubs)];
+        let score_debuffed = psychic_deck_out.play(&[0]).unwrap();
+        assert_eq!(score_debuffed.score, 0.0);
+        assert_eq!(psychic_deck_out.phase, Phase::GameOver);
+        assert_eq!(psychic_deck_out.jokers.len(), 1);
+
+        let mut psychic_last_hand = RunState::new(1);
+        psychic_last_hand.boss = BossId::Psychic;
+        psychic_last_hand.blind = BlindKind::Boss;
+        psychic_last_hand.blind_on_deck = BlindKind::Boss;
+        psychic_last_hand.select_blind().unwrap();
+        psychic_last_hand.hands_left = 1;
+        psychic_last_hand.target_score = 100.0;
+        psychic_last_hand.round_score = 50.0;
+        psychic_last_hand
+            .jokers
+            .push(Joker::new(JokerKind::MrBones));
+        psychic_last_hand.play(&[0]).unwrap();
+        assert_eq!(psychic_last_hand.phase, Phase::RoundEnd);
+        assert!(psychic_last_hand.jokers.is_empty());
+        assert!(psychic_last_hand.saved_by_mr_bones);
     }
 }
