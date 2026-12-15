@@ -12,3 +12,6 @@ __pycache__/
 *.dll
 .pytest_cache/
 .ruff_cache/
+/runs/
+/checkpoints/
+*.pt

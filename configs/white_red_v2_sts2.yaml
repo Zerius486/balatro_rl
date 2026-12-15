@@ -1,0 +1,52 @@
+run_name: white_red_v2
+output_dir: runs
+seed: 42
+device: auto
+bf16: true
+
+# Environment (StS2-style reward + Failure-Driven Restarts)
+stake: white
+deck: red
+num_envs: 256
+max_steps: 512
+reward_mode: sts2
+failure_restart_prob: 0.35
+shaping_anneal_start_update: 500
+shaping_anneal_end_update: 1200
+shaping_min_scale: 0.15
+
+# Entity Transformer
+d_model: 192
+num_layers: 3
+num_heads: 6
+
+# Reuse v1 BC checkpoint directly (skip re-running 11 min BC)
+init_checkpoint: runs/white_red_v1/bc_best.pt
+bc_updates: 0
+
+# Masked PPO fine-tuning
+total_ppo_steps: 50000000
+num_steps: 128
+ppo_epochs: 4
+minibatch_size: 2048
+lr: 1.5e-4
+weight_decay: 1.0e-4
+gamma: 0.998
+gae_lambda: 0.95
+clip_eps: 0.2
+ret_scale: 1.5
+vf_coef: 0.5
+critic_warmup_updates: 12
+target_kl: 0.03
+ent_op: 0.012
+ent_slot: 0.003
+ent_card: 0.005
+max_grad_norm: 0.5
+bc_kl_coef: 0.03
+bc_kl_decay_updates: 300
+
+# Fixed-seed evaluation (unbiased full runs from Ante 1)
+eval_interval: 25
+eval_episodes: 256
+eval_seed_offset: 100000
+log_interval: 5

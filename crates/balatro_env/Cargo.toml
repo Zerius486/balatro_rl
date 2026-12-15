@@ -1,0 +1,11 @@
+[package]
+name = "balatro_env"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+balatro_core = { path = "../balatro_core" }
+balatro_solver = { path = "../balatro_solver" }
+rayon = "1"

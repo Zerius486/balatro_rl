@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/balatro_core", "crates/balatro_py"]
+members = ["crates/balatro_core", "crates/balatro_env", "crates/balatro_py", "crates/balatro_solver"]
 
 [workspace.package]
-version = "1.0.2"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"

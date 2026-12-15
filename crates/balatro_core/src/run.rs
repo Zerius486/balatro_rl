@@ -1322,7 +1322,7 @@ impl RunState {
         }
     }
 
-    fn can_afford(&self, cost: i32) -> bool {
+    pub fn can_afford(&self, cost: i32) -> bool {
         if cost <= 0 {
             return true;
         }
@@ -1334,7 +1334,7 @@ impl RunState {
         self.money - cost >= -20 * credit_cards
     }
 
-    fn can_add_joker(&self, joker: &Joker) -> bool {
+    pub fn can_add_joker(&self, joker: &Joker) -> bool {
         joker.edition == Edition::Negative || self.jokers.len() < self.joker_slots
     }
 
@@ -1712,7 +1712,7 @@ impl RunState {
         Ok(())
     }
 
-    pub(crate) fn poker_rules(&self) -> PokerRules {
+    pub fn poker_rules(&self) -> PokerRules {
         PokerRules {
             four_fingers: self
                 .jokers
@@ -2336,7 +2336,7 @@ impl RunState {
         Ok(score)
     }
 
-    fn boss_disabled(&self) -> bool {
+    pub fn boss_disabled(&self) -> bool {
         self.boss_disabled_by_joker
             || self
                 .jokers
@@ -2344,7 +2344,7 @@ impl RunState {
                 .any(|joker| joker.kind == JokerKind::Chicot && !joker.debuffed)
     }
 
-    fn boss_active(&self) -> bool {
+    pub fn boss_active(&self) -> bool {
         self.blind == BlindKind::Boss && !self.boss_disabled()
     }
 
@@ -2383,7 +2383,7 @@ impl RunState {
         }
     }
 
-    fn is_card_hidden(&self, card: Card) -> bool {
+    pub fn is_card_hidden(&self, card: Card) -> bool {
         self.hidden_card_serials.contains(&card.serial_id)
             || self.challenge_hidden_serials.contains(&card.serial_id)
             || self.hidden_card_ids.contains(&card.id())
