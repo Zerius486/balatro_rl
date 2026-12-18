@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from typing import Any
 
 import torch
 import torch.nn.functional as F
@@ -38,6 +39,22 @@ class ModelConfig:
     use_aux_heads: bool = False
     value_vmin: float = -2.0
     value_vmax: float = 4.0
+    # Existing v3 checkpoints consumed simulated scores by default.
+    use_lookahead: bool = True
+
+    @property
+    def lookahead_enabled(self) -> bool:
+        return self.use_v3_features and self.use_lookahead
+
+    def check_observation_mode(self, checkpoint: dict[str, Any]) -> None:
+        saved = checkpoint.get("model_cfg") or checkpoint.get("config", {})
+        if "use_v3_features" in saved:
+            enabled = saved["use_v3_features"] and saved.get("use_lookahead", True)
+            if enabled != self.lookahead_enabled:
+                raise ValueError(
+                    f"Checkpoint expects lookahead={enabled}, got {self.lookahead_enabled}. "
+                    "Match the training config or use init_checkpoint for transfer."
+                )
 
 
 def symlog(x: torch.Tensor) -> torch.Tensor:
@@ -112,6 +129,12 @@ def _build_joker_catalog_table() -> torch.Tensor:
     return table
 
 
+def _macro_epsilon(obs: dict[str, torch.Tensor], eps: float) -> torch.Tensor | None:
+    if eps <= 0.0 or "extra_global_ids" not in obs:
+        return None
+    return (obs["extra_global_ids"][:, 3] > 0).float() * eps
+
+
 def _masked_categorical(
     logits: torch.Tensor,
     mask: torch.Tensor,
@@ -129,6 +152,12 @@ def _masked_categorical(
 
     masked_logits = logits_f.masked_fill(~safe_mask, -1.0e9)
     log_probs = F.log_softmax(masked_logits, dim=-1)
+    if explore_eps is not None and not deterministic:
+        # Sampling, replay and entropy must all use the same masked mixture.
+        eps = explore_eps.clamp(0.0, 1.0).unsqueeze(-1)
+        count = safe_mask.sum(dim=-1, keepdim=True).float()
+        mixed = torch.logaddexp(log_probs + torch.log1p(-eps), torch.log(eps / count))
+        log_probs = mixed.masked_fill(~safe_mask, -1.0e9)
     probs = log_probs.exp()
     safe_lp = torch.where(safe_mask, log_probs, torch.zeros_like(log_probs))
     entropy = -(probs * safe_lp).sum(dim=-1) * active.float()
@@ -136,23 +165,6 @@ def _masked_categorical(
     if action is None:
         if deterministic:
             picked = masked_logits.argmax(dim=-1)
-        elif explore_eps is not None and (explore_eps > 0).any():
-            valid_counts = safe_mask.sum(dim=-1).float().clamp_min(1.0)
-            eps = torch.where(
-                active & (safe_mask.sum(dim=-1) > 1),
-                explore_eps.clamp(0.0, 1.0),
-                torch.zeros_like(explore_eps),
-            ).unsqueeze(-1)
-            uniform = safe_mask.float() / valid_counts.unsqueeze(-1)
-            behavior_probs = (1.0 - eps) * probs + eps * uniform
-            behavior_probs = behavior_probs / behavior_probs.sum(dim=-1, keepdim=True).clamp_min(
-                1.0e-12
-            )
-            picked = torch.multinomial(behavior_probs, num_samples=1).squeeze(-1)
-            safe_idx = picked.clamp(0, logits_f.size(-1) - 1)
-            behavior_lp = torch.log(behavior_probs.clamp_min(1.0e-12))
-            picked_lp = behavior_lp.gather(-1, safe_idx.unsqueeze(-1)).squeeze(-1) * active.float()
-            return picked, picked_lp, entropy
         else:
             picked = torch.multinomial(probs, num_samples=1).squeeze(-1)
     else:
@@ -430,6 +442,16 @@ class BalatroActorCritic(nn.Module):
         self.card_stop_key = nn.Parameter(torch.randn(d) * 0.02)
         self.card_stop_emb = nn.Parameter(torch.randn(d) * 0.02)
         self._inv_sqrt_d = d ** -0.5
+        self._compiled_encoder: list[Any] = []
+
+    def compile_encoder(self, mode: str = "default") -> bool:
+        """Compile only the Transformer backbone so state_dict() keys remain unchanged."""
+        try:
+            self._compiled_encoder = [torch.compile(self.encoder, mode=mode)]
+            return True
+        except (RuntimeError, TypeError, ValueError, OSError):
+            self._compiled_encoder = []
+            return False
 
     def _encode_shop_or_pack(
         self, ids: torch.Tensor, scalars: torch.Tensor
@@ -573,7 +595,8 @@ class BalatroActorCritic(nn.Module):
         pad_mask = ~torch.cat(
             [valid_global, valid_hand, valid_joker, valid_cons, valid_shop, valid_pack], dim=1
         )
-        enc = self.out_norm(self.encoder(tokens, src_key_padding_mask=pad_mask))
+        enc_fn = self._compiled_encoder[0] if self._compiled_encoder else self.encoder
+        enc = self.out_norm(enc_fn(tokens, src_key_padding_mask=pad_mask))
 
         cls_out = enc[:, 0, :]
         entities = {
@@ -713,15 +736,7 @@ class BalatroActorCritic(nn.Module):
         device = cls_out.device
         value, _ = self.predict_value(cls_out)
 
-        if macro_explore_eps > 0.0 and not deterministic and "extra_global_ids" in obs:
-            is_macro = obs["extra_global_ids"][:, 3] > 0
-            macro_eps_vec = torch.where(
-                is_macro,
-                torch.full((bsz,), float(macro_explore_eps), dtype=torch.float32, device=device),
-                torch.zeros((bsz,), dtype=torch.float32, device=device),
-            )
-        else:
-            macro_eps_vec = None
+        macro_eps_vec = _macro_epsilon(obs, macro_explore_eps)
 
         op_logits = self.op_head(cls_out)
         op_type, lp_op, ent_op = _masked_categorical(
@@ -823,6 +838,8 @@ class BalatroActorCritic(nn.Module):
         actions: dict[str, torch.Tensor],
         card_step_masks: torch.Tensor,
         with_acc: bool = False,
+        *,
+        macro_explore_eps: float = 0.0,
     ) -> tuple[torch.Tensor, dict[str, torch.Tensor], torch.Tensor, dict[str, torch.Tensor]]:
         cls_out, entities = self.encode(obs)
         bsz = cls_out.shape[0]
@@ -835,13 +852,18 @@ class BalatroActorCritic(nn.Module):
         target_cards = actions["cards"].long()
 
         op_logits = self.op_head(cls_out)
-        _, lp_op, ent_op = _masked_categorical(op_logits, obs["op_mask"], action=op_type)
+        macro_eps_vec = _macro_epsilon(obs, macro_explore_eps)
+        _, lp_op, ent_op = _masked_categorical(
+            op_logits, obs["op_mask"], action=op_type, explore_eps=macro_eps_vec
+        )
 
         q_slot1 = self.slot1_query(
             torch.cat([cls_out, self.op_emb(op_type.clamp(0, NUM_OPS - 1))], dim=-1)
         )
         s1_logits, s1_mask = self._slot1_logits_and_mask(obs, q_slot1, entities, op_type)
-        _, lp_s1, ent_s1 = _masked_categorical(s1_logits, s1_mask, action=slot_primary)
+        _, lp_s1, ent_s1 = _masked_categorical(
+            s1_logits, s1_mask, action=slot_primary, explore_eps=macro_eps_vec
+        )
 
         s2_logits, s2_mask = self._slot2_logits_and_mask(
             obs, q_slot1, entities, op_type, slot_primary

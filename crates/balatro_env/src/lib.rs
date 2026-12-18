@@ -436,5 +436,164 @@ mod tests {
         assert!((slot.extra_global_scalars[27] - 0.2).abs() < 1e-6);
         assert!((slot.extra_global_scalars[28] - (13.0 / 25.0)).abs() < 1e-6);
         assert!(slot.extra_global_scalars[..26].iter().all(|&v| v == 0.0));
+
+        // Buffoon Pack exposes Eternal / Perishable / Rental stickers in pack_scalars[4..7]
+        {
+            use balatro_core::content::{BoosterKind, Sticker};
+            use balatro_core::run::{PackOption, PackState};
+
+            let mut j_pack = Joker::new(JokerKind::Joker);
+            j_pack.stickers.push(Sticker::Eternal);
+            j_pack.stickers.push(Sticker::Rental);
+            let mut j_perish = Joker::new(JokerKind::GreedyJoker);
+            j_perish.stickers.push(Sticker::Perishable);
+            run.phase = Phase::PackOpen;
+            run.pack = Some(PackState {
+                kind: BoosterKind::BuffoonNormal,
+                options: vec![PackOption::Joker(j_pack), PackOption::Joker(j_perish)],
+                picks_left: 1,
+                picked: Vec::new(),
+            });
+            slot.clear();
+            slot.write(&run, 2, 1);
+            assert_eq!(slot.pack_scalars[4], 1.0); // Eternal
+            assert_eq!(slot.pack_scalars[5], 0.0); // Perishable
+            assert_eq!(slot.pack_scalars[6], 1.0); // Rental
+            assert_eq!(slot.pack_scalars[7 + 4], 0.0);
+            assert_eq!(slot.pack_scalars[7 + 5], 1.0);
+            assert_eq!(slot.pack_scalars[7 + 6], 0.0);
+        }
+    }
+
+    #[test]
+    fn sts3_reward_mode_zero_skip_reward_and_backloaded_boss() {
+        let mut vec = VecEnv::new_with_config(
+            2,
+            100,
+            Stake::Gold,
+            DeckKind::Red,
+            512,
+            RewardMode::Sts3,
+            0.0,
+        );
+        let skip = FactoredAction {
+            op_type: OP_SKIP_BLIND,
+            slot_primary: 0,
+            slot_secondary: 0,
+            cards: [CARD_STOP; 5],
+        };
+        vec.step_batch(&[skip, skip]).unwrap();
+        for &r in &vec.rewards {
+            assert!(
+                r.abs() < 1e-6,
+                "expected exact 0.0 skip reward in sts3, got {r}"
+            );
+        }
+    }
+
+    #[test]
+    fn solver_actions_ignore_game_seed_and_reset_sequence() {
+        use balatro_core::rng::RunRng;
+        let mut vec = VecEnv::new(2, 77, Stake::Gold, DeckKind::Red, 512);
+        let select = FactoredAction {
+            op_type: OP_SELECT_BLIND,
+            cards: [CARD_STOP; 5],
+            ..Default::default()
+        };
+        vec.step_batch(&[select; 2]).unwrap();
+        vec.envs[1] = vec.envs[0].clone();
+        let other = &mut vec.envs[1];
+        other.run.rng = RunRng::new_native(915);
+        other.run.seed = 915;
+        other.run.deck.cards.reverse();
+        other.next_seed = 917;
+        other.seed_stride = 77;
+        for mode in [SolverMode::Fast, SolverMode::Deep] {
+            let actions = vec.solver_actions(mode);
+            assert_eq!(actions[0], actions[1]);
+        }
+    }
+
+    #[test]
+    fn forks_keep_each_parents_episode_clock_and_return() {
+        let mut vec =
+            VecEnv::new_with_config(2, 77, Stake::Gold, DeckKind::Red, 10, RewardMode::Sts3, 0.0);
+        vec.envs[0].episode_len = 9;
+        vec.envs[0].episode_return = 1.25;
+        vec.envs[1].episode_len = 3;
+        let mut fork = vec.fork_sanitized_batch(&[1, 0, 0], &[10, 11, 12]).unwrap();
+        let skip = FactoredAction {
+            op_type: OP_SKIP_BLIND,
+            cards: [CARD_STOP; 5],
+            ..Default::default()
+        };
+        fork.step_batch(&[skip; 3]).unwrap();
+        assert_eq!(fork.truncated, [0, 1, 1]);
+        assert_eq!(fork.terminated, [0; 3]);
+        assert_eq!(fork.envs[0].episode_len, 4);
+        assert_eq!(fork.ep_summary.ep_len, [0, 10, 10]);
+        assert_eq!(fork.ep_summary.ep_return, [0.0, 0.75, 0.75]);
+        assert_eq!(vec.envs[0].episode_len, 9);
+        vec.step_batch(&[skip; 2]).unwrap();
+        assert_eq!(vec.rewards[0], fork.rewards[1]);
+        assert_eq!(vec.truncated[0], fork.truncated[1]);
+    }
+
+    #[test]
+    fn fork_sanitized_batch_preserves_macro_state_and_is_leak_free() {
+        use balatro_core::run::{Phase, RunAction};
+
+        let mut vec = VecEnv::new_with_config(
+            2,
+            77,
+            Stake::Gold,
+            DeckKind::Red,
+            512,
+            RewardMode::Sts3,
+            0.0,
+        );
+        for slot in &mut vec.envs {
+            slot.run.apply(&RunAction::SelectBlind).unwrap();
+            slot.run.round_score = slot.run.target_score;
+            slot.run.apply(&RunAction::Play(vec![0])).unwrap();
+            slot.run.apply(&RunAction::Continue).unwrap();
+            slot.run.money = slot.run.money.max(20);
+            assert_eq!(slot.run.phase, Phase::Shop);
+            slot.obs_cache
+                .write(&slot.run, slot.moves_left, slot.pack_cancels_left);
+        }
+        // Make env 1 an identical visible state but with hidden deck order and seed altered
+        vec.envs[1].run = vec.envs[0].run.clone();
+        vec.envs[1].run.seed = 888_888;
+        vec.envs[1].run.deck.cards.reverse();
+
+        let mut forked = vec.fork_sanitized_batch(&[0, 1], &[5555, 5555]).unwrap();
+        let half_shop = MAX_SHOP_ITEMS * SHOP_IDS_DIM;
+        assert_eq!(
+            forked.obs.shop_ids[..half_shop],
+            forked.obs.shop_ids[half_shop..]
+        );
+        assert_eq!(forked.envs[0].run.deck.cards, forked.envs[1].run.deck.cards);
+        assert_eq!(forked.envs[0].run.shop, forked.envs[1].run.shop);
+
+        // Step a reroll/buy/cash_out cleanly and verify determinism by world_seed
+        let reroll = FactoredAction {
+            op_type: OP_REROLL_SHOP,
+            slot_primary: 0,
+            slot_secondary: 0,
+            cards: [CARD_STOP; 5],
+        };
+        let cash_out = FactoredAction {
+            op_type: OP_CASH_OUT,
+            slot_primary: 0,
+            slot_secondary: 0,
+            cards: [CARD_STOP; 5],
+        };
+        if forked.obs.op_mask[OP_REROLL_SHOP as usize] != 0 {
+            forked.step_batch(&[reroll, reroll]).unwrap();
+        } else {
+            forked.step_batch(&[cash_out, cash_out]).unwrap();
+        }
+        assert_eq!(forked.envs[0].run.shop, forked.envs[1].run.shop);
     }
 }

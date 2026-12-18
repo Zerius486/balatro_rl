@@ -1,8 +1,11 @@
 //! Rayon-parallel vectorized Balatro environment wrapping `balatro_core::RunState`.
 
+use std::collections::HashMap;
+
 use balatro_core::content::{BossId, DeckKind};
 use balatro_core::run::{BlindKind, Phase, RunAction, RunState};
 use balatro_core::stake::Stake;
+use balatro_solver::sandbox::SandboxTemplate;
 use rayon::prelude::*;
 
 use crate::heuristic::select_heuristic_action;
@@ -22,6 +25,7 @@ pub enum RewardMode {
     #[default]
     V1,
     Sts2,
+    Sts3,
 }
 
 impl RewardMode {
@@ -29,6 +33,7 @@ impl RewardMode {
         match name {
             "v1" => Some(Self::V1),
             "sts2" => Some(Self::Sts2),
+            "sts3" => Some(Self::Sts3),
             _ => None,
         }
     }
@@ -37,6 +42,7 @@ impl RewardMode {
         match self {
             Self::V1 => "v1",
             Self::Sts2 => "sts2",
+            Self::Sts3 => "sts3",
         }
     }
 }
@@ -91,6 +97,7 @@ impl EpSummary {
 pub struct EnvSlot {
     pub run: RunState,
     pub obs_cache: Box<SlotObs>,
+    lookahead: bool,
     pub episode_return: f32,
     pub episode_len: u32,
     pub moves_left: u8,
@@ -101,13 +108,26 @@ pub struct EnvSlot {
     pub checkpoint_snapshot: Option<RunState>,
 }
 
+// decide_next_action mixes this independent salt with the public state hash.
+const SOLVER_SEED: u64 = 0x534F_4C56_4552_0001;
+
 impl EnvSlot {
-    fn new(seed: u64, seed_stride: u64, stake: Stake, deck: DeckKind) -> Self {
+    fn refresh_obs(&mut self) {
+        self.obs_cache.write_with_lookahead(
+            &self.run,
+            self.moves_left,
+            self.pack_cancels_left,
+            self.lookahead,
+        );
+    }
+
+    fn new(seed: u64, seed_stride: u64, stake: Stake, deck: DeckKind, lookahead: bool) -> Self {
         let mut run = RunState::new_with_deck(seed, stake, deck);
         advance_deterministic(&mut run);
         let mut slot = Self {
             run,
             obs_cache: Box::new(SlotObs::default()),
+            lookahead,
             episode_return: 0.0,
             episode_len: 0,
             moves_left: 2,
@@ -117,8 +137,7 @@ impl EnvSlot {
             is_restarted: false,
             checkpoint_snapshot: None,
         };
-        slot.obs_cache
-            .write(&slot.run, slot.moves_left, slot.pack_cancels_left);
+        slot.refresh_obs();
         slot
     }
 
@@ -132,8 +151,7 @@ impl EnvSlot {
         self.next_seed = seed.wrapping_add(self.seed_stride);
         self.is_restarted = false;
         self.checkpoint_snapshot = None;
-        self.obs_cache
-            .write(&self.run, self.moves_left, self.pack_cancels_left);
+        self.refresh_obs();
     }
 
     fn reset_from_snapshot(&mut self, mut snap: RunState) {
@@ -145,8 +163,7 @@ impl EnvSlot {
         self.pack_cancels_left = 2;
         self.is_restarted = true;
         self.checkpoint_snapshot = None;
-        self.obs_cache
-            .write(&self.run, self.moves_left, self.pack_cancels_left);
+        self.refresh_obs();
     }
 }
 
@@ -282,6 +299,29 @@ impl VecEnv {
         reward_mode: RewardMode,
         failure_restart_prob: f32,
     ) -> Self {
+        Self::new_with_lookahead(
+            num_envs,
+            seed,
+            stake,
+            deck,
+            max_steps,
+            reward_mode,
+            failure_restart_prob,
+            true,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_lookahead(
+        num_envs: usize,
+        seed: u64,
+        stake: Stake,
+        deck: DeckKind,
+        max_steps: u32,
+        reward_mode: RewardMode,
+        failure_restart_prob: f32,
+        lookahead: bool,
+    ) -> Self {
         assert!(num_envs > 0, "num_envs must be positive");
         let stride = num_envs as u64;
         let envs: Vec<EnvSlot> = (0..num_envs)
@@ -290,7 +330,7 @@ impl VecEnv {
                 let s = seed
                     .wrapping_add((i as u64).wrapping_mul(SEED_MIX))
                     .wrapping_add(i as u64);
-                EnvSlot::new(s, stride, stake, deck)
+                EnvSlot::new(s, stride, stake, deck, lookahead)
             })
             .collect();
         let mut obs = ObsBatch::new(num_envs);
@@ -324,6 +364,89 @@ impl VecEnv {
 
     pub fn failure_pool_len(&self) -> usize {
         self.failure_pool.len()
+    }
+
+    /// Clones selected root environments into a strictly non-cheating determinized `VecEnv`
+    /// batch for parallel macro `ExIt` search rollouts. The caller controls
+    /// search depth separately from the inherited episode time limit.
+    pub fn fork_sanitized_batch(
+        &self,
+        root_env_indices: &[usize],
+        world_seeds: &[u64],
+    ) -> Result<Self, String> {
+        if root_env_indices.is_empty() {
+            return Err("root_env_indices must not be empty".to_string());
+        }
+        if root_env_indices.len() != world_seeds.len() {
+            return Err(format!(
+                "root_env_indices length {} != world_seeds length {}",
+                root_env_indices.len(),
+                world_seeds.len()
+            ));
+        }
+
+        let mut templates: HashMap<usize, SandboxTemplate> = HashMap::new();
+        for &idx in root_env_indices {
+            if idx >= self.num_envs {
+                return Err(format!(
+                    "root_env_idx {idx} out of bounds (num_envs={})",
+                    self.num_envs
+                ));
+            }
+            templates
+                .entry(idx)
+                .or_insert_with(|| SandboxTemplate::new_macro(&self.envs[idx].run));
+        }
+
+        let n = root_env_indices.len();
+        let envs: Vec<EnvSlot> = root_env_indices
+            .par_iter()
+            .zip(world_seeds.par_iter())
+            .map(|(&root_idx, &world_seed)| {
+                let parent = &self.envs[root_idx];
+                let tmpl = &templates[&root_idx];
+                let mut slot = EnvSlot {
+                    run: tmpl.instantiate(world_seed),
+                    obs_cache: Box::new(SlotObs::default()),
+                    lookahead: parent.lookahead,
+                    episode_return: parent.episode_return,
+                    episode_len: parent.episode_len,
+                    moves_left: parent.moves_left,
+                    pack_cancels_left: parent.pack_cancels_left,
+                    next_seed: world_seed.wrapping_add(SEED_MIX),
+                    seed_stride: SEED_MIX,
+                    is_restarted: true,
+                    checkpoint_snapshot: None,
+                };
+                slot.refresh_obs();
+                slot
+            })
+            .collect();
+
+        let mut obs = ObsBatch::new(n);
+        for (i, slot) in envs.iter().enumerate() {
+            obs.write_slot(i, &slot.obs_cache);
+        }
+
+        Ok(Self {
+            num_envs: n,
+            stake: self.stake,
+            deck: self.deck,
+            max_steps: self.max_steps,
+            base_seed: 0,
+            reward_mode: self.reward_mode,
+            shaping_scale: self.shaping_scale,
+            failure_restart_prob: 0.0,
+            envs,
+            obs,
+            rewards: vec![0.0; n],
+            terminated: vec![0; n],
+            truncated: vec![0; n],
+            ep_summary: EpSummary::new(n),
+            failure_pool: Vec::new(),
+            failure_cursor: 0,
+            restart_rng: 0xA5A5_5A5A_1234_5678,
+        })
     }
 
     pub fn reset(&mut self, seeds: Option<&[u64]>) -> Result<(), String> {
@@ -516,6 +639,46 @@ impl VecEnv {
                             r -= 0.5;
                         }
                     }
+                    RewardMode::Sts3 => {
+                        if action.op_type == OP_MOVE_JOKER {
+                            r -= 0.003;
+                        }
+                        if prev_phase == Phase::Playing && prev_target > 0.0 {
+                            let p0 = (prev_score / prev_target).clamp(0.0, 1.0);
+                            if slot.run.stats.blinds_won > prev_blinds_won {
+                                r += 0.01 * shaping_scale * (1.0 - p0) as f32;
+                            } else if slot.run.target_score > 0.0 {
+                                let p1 =
+                                    (slot.run.round_score / slot.run.target_score).clamp(0.0, 1.0);
+                                r += 0.01 * shaping_scale * (p1 - p0).max(0.0) as f32;
+                            }
+                        }
+
+                        if prev_blind == BlindKind::Boss
+                            && slot.run.stats.blinds_won > prev_blinds_won
+                            && !won
+                        {
+                            let ante_bonus = match prev_ante {
+                                1 => 0.02,
+                                2 => 0.04,
+                                3 => 0.07,
+                                4 => 0.11,
+                                5 => 0.18,
+                                6 => 0.28,
+                                7 => 0.42,
+                                _ => 0.0,
+                            };
+                            r += shaping_scale * ante_bonus;
+                        }
+
+                        if won {
+                            r += 4.0;
+                        } else if lost {
+                            r -= 0.3;
+                        } else if trunc {
+                            r -= 0.5;
+                        }
+                    }
                 }
 
                 slot.episode_return += r;
@@ -542,8 +705,7 @@ impl VecEnv {
                         failed_snapshot = slot.checkpoint_snapshot.take();
                     }
                 } else {
-                    slot.obs_cache
-                        .write(&slot.run, slot.moves_left, slot.pack_cancels_left);
+                    slot.refresh_obs();
                 }
 
                 Ok(StepOutcome {
@@ -621,9 +783,7 @@ impl VecEnv {
             .par_iter()
             .map(|slot| {
                 if slot.run.phase == Phase::Playing && slot.run.hand.len() <= MAX_HAND {
-                    let seed =
-                        slot.next_seed ^ (u64::from(slot.episode_len).wrapping_mul(SEED_MIX));
-                    let mut cfg = balatro_solver::SolverConfig::from_mode(mode, seed);
+                    let mut cfg = balatro_solver::SolverConfig::from_mode(mode, SOLVER_SEED);
                     cfg.max_joker_moves = usize::from(slot.moves_left);
                     if let Some(decision) = balatro_solver::decide_next_action(&slot.run, &cfg) {
                         match &decision.action {

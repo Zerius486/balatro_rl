@@ -667,7 +667,8 @@ fn pack_factored_actions(py: Python<'_>, actions: Vec<FactoredAction>) -> Heuris
 #[pymethods]
 impl PyVecEnv {
     #[new]
-    #[pyo3(signature = (num_envs, seed=0, stake="white", deck="red", max_steps=512, reward_mode="v1", failure_restart_prob=0.0))]
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (num_envs, seed=0, stake="white", deck="red", max_steps=512, reward_mode="v1", failure_restart_prob=0.0, lookahead=true))]
     pub fn new(
         num_envs: usize,
         seed: u64,
@@ -676,6 +677,7 @@ impl PyVecEnv {
         max_steps: u32,
         reward_mode: &str,
         failure_restart_prob: f32,
+        lookahead: bool,
     ) -> PyResult<Self> {
         if num_envs == 0 {
             return Err(PyValueError::new_err("num_envs must be positive"));
@@ -684,11 +686,11 @@ impl PyVecEnv {
         let deck = parse_deck(deck)?;
         let reward_mode = RewardMode::from_name(reward_mode).ok_or_else(|| {
             PyValueError::new_err(format!(
-                "unknown reward_mode '{reward_mode}'; expected 'v1' or 'sts2'"
+                "unknown reward_mode '{reward_mode}'; expected 'v1', 'sts2', or 'sts3'"
             ))
         })?;
         Ok(Self {
-            inner: VecEnv::new_with_config(
+            inner: VecEnv::new_with_lookahead(
                 num_envs,
                 seed,
                 stake,
@@ -696,6 +698,7 @@ impl PyVecEnv {
                 max_steps,
                 reward_mode,
                 failure_restart_prob,
+                lookahead,
             ),
         })
     }
@@ -706,6 +709,25 @@ impl PyVecEnv {
 
     pub fn num_envs(&self) -> usize {
         self.inner.num_envs
+    }
+
+    pub fn current_obs(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+        pack_obs_dict(py, &self.inner.obs)
+    }
+
+    pub fn fork_sanitized_batch(
+        &self,
+        py: Python<'_>,
+        root_env_indices: Vec<usize>,
+        world_seeds: Vec<u64>,
+    ) -> PyResult<Self> {
+        let forked = py
+            .detach(|| {
+                self.inner
+                    .fork_sanitized_batch(&root_env_indices, &world_seeds)
+            })
+            .map_err(PyValueError::new_err)?;
+        Ok(Self { inner: forked })
     }
 
     #[pyo3(signature = (seeds=None))]

@@ -6,6 +6,7 @@ import copy
 import dataclasses
 import json
 import math
+import os
 import time
 from collections import deque
 from pathlib import Path
@@ -16,8 +17,15 @@ import torch
 import torch.nn.functional as F
 
 from balatro_rl.rl.eval import evaluate_policy
+from balatro_rl.rl.exit_search import MacroExitBuffer, run_macro_exit_search
 from balatro_rl.rl.model import BalatroActorCritic, distributional_value_loss
 from balatro_rl.rl.vec_env import CARD_ACTION_VOCAB, BalatroVecEnv, obs_to_torch
+
+
+def _atomic_torch_save(payload: Any, path: Path) -> None:
+    tmp_path = path.with_suffix(".pt.tmp")
+    torch.save(payload, tmp_path)
+    os.replace(tmp_path, path)
 
 
 def _alloc_rollout_buffers(
@@ -98,10 +106,27 @@ def run_ppo_train(
     shaping_start = int(cfg.get("shaping_anneal_start_update", 0))
     shaping_end = int(cfg.get("shaping_anneal_end_update", 0))
     shaping_min = float(cfg.get("shaping_min_scale", 0.15))
+    shaping_min_eval_wr = float(cfg.get("shaping_min_eval_win_rate", 0.0))
+    torch_compile = bool(cfg.get("torch_compile", False))
+    torch_compile_mode = str(cfg.get("torch_compile_mode", "default"))
+    exit_coef = float(cfg.get("exit_coef", 0.0))
+    exit_vf_coef = float(cfg.get("exit_vf_coef", 0.0))
+    exit_refresh_interval = max(int(cfg.get("exit_refresh_interval", 4)), 1)
+    exit_num_roots = max(int(cfg.get("exit_num_roots", 24)), 1)
+    exit_max_candidates = max(int(cfg.get("exit_max_candidates", 6)), 2)
+    exit_num_worlds = max(int(cfg.get("exit_num_worlds", 4)), 1)
+    exit_horizon = max(int(cfg.get("exit_horizon", 40)), 2)
+    exit_buffer_size = max(int(cfg.get("exit_buffer_size", 2048)), 16)
+    exit_min_samples = max(int(cfg.get("exit_min_samples", 64)), 1)
+    exit_batch_size = max(int(cfg.get("exit_batch_size", 256)), 1)
+    exit_min_advantage = float(cfg.get("exit_min_advantage", 0.015))
     eval_interval = int(cfg.get("eval_interval", 25))
     eval_episodes = int(cfg.get("eval_episodes", 256))
     log_interval = int(cfg.get("log_interval", 5))
     use_bf16 = bool(cfg.get("bf16", True)) and device.type == "cuda" and torch.cuda.is_bf16_supported()
+    if device.type == "cuda":
+        torch.set_float32_matmul_precision("high")
+        torch.backends.cuda.matmul.allow_tf32 = True
 
     stake = str(cfg.get("stake", "white"))
     deck = str(cfg.get("deck", "red"))
@@ -119,26 +144,57 @@ def run_ppo_train(
     start_update = 1
     global_step = 0
     best_score = (-1.0, -1.0)
+    shaping_unlocked = shaping_min_eval_wr <= 0.0
+    shaping_unlock_update = shaping_start
     latest_path = run_dir / "latest.pt"
     best_path = run_dir / "best.pt"
     resume_ema_state: dict[str, Any] | None = None
+    source_cfg = cfg
+    recover_teacher = True
 
     if resume and latest_path.exists():
         ckpt = torch.load(latest_path, map_location=device, weights_only=False)
+        model.cfg.check_observation_mode(ckpt)
         model.load_state_dict(ckpt["model"])
         optimizer.load_state_dict(ckpt["optimizer"])
         scheduler.load_state_dict(ckpt["scheduler"])
         start_update = int(ckpt["update"]) + 1
         global_step = int(ckpt["global_step"])
         best_score = tuple(ckpt.get("best_score", (-1.0, -1.0)))
+        shaping_unlocked = bool(
+            ckpt.get("shaping_unlocked", shaping_min_eval_wr <= 0.0)
+        ) or (best_score[0] >= shaping_min_eval_wr)
+        shaping_unlock_update = int(ckpt.get("shaping_unlock_update", shaping_start))
         resume_ema_state = ckpt.get("ema_model")
+        source_cfg = ckpt.get("config", cfg)
         print(f"[PPO] Resumed from update {start_update - 1} (global_step={global_step:,})", flush=True)
-    elif bc_ref is None and bc_kl_coef > 0.0:
-        bc_best_path = run_dir / "bc_best.pt"
-        if bc_best_path.exists():
+        recover_teacher = "bc_ref" not in ckpt
+        if bc_kl_coef > 0.0 and bc_ref is None and ckpt.get("bc_ref") is not None:
             bc_ref = copy.deepcopy(model).to(device)
-            ckpt = torch.load(bc_best_path, map_location=device, weights_only=False)
-            bc_ref.load_state_dict(ckpt["model"])
+            bc_ref.load_state_dict(ckpt["bc_ref"])
+        del ckpt
+
+    # Older latest.pt files only stored the learner. Recover the original teacher
+    # from BC pretraining or from the same transfer checkpoint used by train.py.
+    if (
+        recover_teacher
+        and bc_ref is None
+        and bc_kl_coef > 0.0
+        and start_update <= bc_kl_decay_updates
+    ):
+        bc_best_path = run_dir / "bc_best.pt"
+        init_path = source_cfg.get("init_checkpoint")
+        use_init = bool(init_path) and int(source_cfg.get("bc_updates", 400)) == 0
+        source = Path(init_path) if use_init else bc_best_path
+        if source.exists():
+            teacher = torch.load(source, map_location=device, weights_only=False)
+            use_ema = use_init and source_cfg.get("init_use_ema", True)
+            key = "ema_model" if use_ema and teacher.get("ema_model") is not None else "model"
+            bc_ref = copy.deepcopy(model).to(device)
+            bc_ref.load_state_dict(teacher[key])
+            del teacher
+        elif start_update > 1 and (init_path or source_cfg.get("bc_updates", 400) > 0):
+            raise FileNotFoundError(f"Cannot resume BC KL without the reference model: {source}")
 
     if bc_ref is not None:
         if bc_ref is model:
@@ -156,7 +212,28 @@ def run_ppo_train(
         for p in ema_model.parameters():
             p.requires_grad_(False)
 
+    search_model: BalatroActorCritic | None = None
+    sync_search_model = False
+    exit_buffer: MacroExitBuffer | None = None
+    exit_rng = np.random.default_rng(seed + 9001)
+    if exit_coef > 0.0:
+        exit_buffer = MacroExitBuffer(max_size=exit_buffer_size)
+        if ema_model is not None:
+            search_model = ema_model
+        else:
+            # Keep an uncompiled copy for variable-size ExIt search rollouts.
+            search_model = copy.deepcopy(model).to(device)
+            search_model.eval()
+            for p in search_model.parameters():
+                p.requires_grad_(False)
+            sync_search_model = True
+
+    if torch_compile and device.type == "cuda":
+        ok = model.compile_encoder(mode=torch_compile_mode)
+        print(f"[PPO] torch.compile(encoder, mode={torch_compile_mode!r}) enabled={ok}", flush=True)
+
     vec = BalatroVecEnv(
+        lookahead=model.cfg.lookahead_enabled,
         num_envs=num_envs,
         seed=seed,
         stake=stake,
@@ -184,16 +261,26 @@ def run_ppo_train(
     metrics_path = run_dir / "metrics.jsonl"
     t_start = time.perf_counter()
     last_eval: dict[str, Any] = {}
+    last_exit_stats: dict[str, float] = {
+        "roots": 0.0,
+        "improved_frac": 0.0,
+        "mean_q_gain": 0.0,
+        "mean_q_best": 0.0,
+        "search_sec": 0.0,
+    }
 
     for update in range(start_update, num_updates + 1):
         shaping_scale = 1.0
-        if shaping_end > shaping_start:
-            if update <= shaping_start:
+        if shaping_unlocked and shaping_end > shaping_start:
+            eff_start = max(shaping_start, shaping_unlock_update)
+            eff_span = max(shaping_end - shaping_start, 1)
+            eff_end = eff_start + eff_span
+            if update <= eff_start:
                 shaping_scale = 1.0
-            elif update >= shaping_end:
+            elif update >= eff_end:
                 shaping_scale = shaping_min
             else:
-                frac = (update - shaping_start) / max(shaping_end - shaping_start, 1)
+                frac = (update - eff_start) / eff_span
                 shaping_scale = 1.0 - frac * (1.0 - shaping_min)
         vec.set_shaping_scale(shaping_scale)
         progress = (update - 1) / max(num_updates - 1, 1)
@@ -311,6 +398,33 @@ def run_ppo_train(
         flat_aux_tgt = aux_targets.reshape(-1, 3)
 
         is_critic_warmup = update <= critic_warmup_updates
+        if (
+            not is_critic_warmup
+            and exit_coef > 0.0
+            and exit_buffer is not None
+            and search_model is not None
+            and (update - critic_warmup_updates - 1) % exit_refresh_interval == 0
+        ):
+            if sync_search_model:
+                with torch.no_grad():
+                    for p_s, p in zip(search_model.parameters(), model.parameters(), strict=True):
+                        p_s.data.copy_(p.data)
+            last_exit_stats = run_macro_exit_search(
+                vec,
+                obs_np,
+                search_model,
+                exit_buffer,
+                device,
+                use_bf16,
+                gamma=gamma,
+                num_roots=exit_num_roots,
+                max_candidates=exit_max_candidates,
+                num_worlds=exit_num_worlds,
+                horizon=exit_horizon,
+                min_advantage=exit_min_advantage,
+                seed=seed * 100_003 + update,
+            )
+
         kl_w = 0.0
         if (
             not is_critic_warmup
@@ -330,6 +444,8 @@ def run_ppo_train(
         stat_ent_card = 0.0
         stat_kl = 0.0
         stat_bc_kl = 0.0
+        stat_exit_pi = 0.0
+        stat_exit_vf = 0.0
         stat_batches = 0
 
         for _epoch in range(ppo_epochs):
@@ -373,10 +489,12 @@ def run_ppo_train(
                     ent_op_val = 0.0
                     ent_slot_val = 0.0
                     ent_card_val = 0.0
+                    ex_pi_val = 0.0
+                    ex_vf_val = 0.0
                 else:
                     with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_bf16):
                         new_lp, ent, new_val, details = model.evaluate_actions(
-                            mb_obs, mb_act, mb_masks
+                            mb_obs, mb_act, mb_masks, macro_explore_eps=cur_macro_eps
                         )
 
                     new_val_f = new_val.float()
@@ -426,11 +544,41 @@ def run_ppo_train(
                             torch.no_grad(),
                             torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_bf16),
                         ):
-                            ref_lp, _, _, _ = bc_ref.evaluate_actions(mb_obs, mb_act, mb_masks)
+                            ref_lp, _, _, _ = bc_ref.evaluate_actions(
+                                mb_obs, mb_act, mb_masks, macro_explore_eps=cur_macro_eps
+                            )
                         delta_ref = (ref_lp - new_lp).clamp(-10.0, 10.0)
                         bc_kl = (delta_ref.exp() - 1.0 - delta_ref).mean()
                         loss = loss + kl_w * bc_kl
                         bc_kl_val = float(bc_kl.item())
+
+                    ex_pi_val = 0.0
+                    ex_vf_val = 0.0
+                    if (
+                        exit_coef > 0.0
+                        and exit_buffer is not None
+                        and len(exit_buffer) >= exit_min_samples
+                    ):
+                        ex_obs, ex_act, ex_masks, ex_q_tgt, ex_weight = exit_buffer.sample(
+                            exit_batch_size, device, rng=exit_rng
+                        )
+                        with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_bf16):
+                            ex_lp, _, ex_val, ex_details = model.evaluate_actions(
+                                ex_obs, ex_act, ex_masks
+                            )
+                        w_sum = ex_weight.sum().clamp_min(1.0)
+                        ex_pi_loss = (ex_weight * (-ex_lp.float()).clamp_max(12.0)).sum() / w_sum
+                        if model.cfg.num_value_bins > 1:
+                            ex_vf_loss = distributional_value_loss(
+                                ex_details["value_logits"], ex_q_tgt, model.value_bin_centers
+                            )
+                        else:
+                            ex_vf_loss = (
+                                0.5 * ((ex_val.float() - ex_q_tgt) / ret_scale).pow(2).mean()
+                            )
+                        loss = loss + exit_coef * ex_pi_loss + exit_vf_coef * ex_vf_loss
+                        ex_pi_val = float(ex_pi_loss.item())
+                        ex_vf_val = float(ex_vf_loss.item())
 
                     with torch.no_grad():
                         approx_kl = float(((ratio - 1.0) - logratio).mean().item())
@@ -450,6 +598,8 @@ def run_ppo_train(
                 stat_ent_card += ent_card_val
                 stat_kl += approx_kl
                 stat_bc_kl += bc_kl_val
+                stat_exit_pi += ex_pi_val
+                stat_exit_vf += ex_vf_val
                 stat_batches += 1
                 epoch_kl_sum += approx_kl
                 epoch_batches += 1
@@ -492,6 +642,12 @@ def run_ppo_train(
                 "ent_card": round(stat_ent_card * inv_b, 4),
                 "approx_kl": round(stat_kl * inv_b, 5),
                 "bc_kl": round(stat_bc_kl * inv_b, 5),
+                "exit_pi_loss": round(stat_exit_pi * inv_b, 5),
+                "exit_vf_loss": round(stat_exit_vf * inv_b, 5),
+                "exit_imp_rate": round(last_exit_stats["improved_frac"], 4),
+                "exit_q_gain": round(last_exit_stats["mean_q_gain"], 5),
+                "exit_search_s": round(last_exit_stats["search_sec"], 3),
+                "exit_buf": len(exit_buffer) if exit_buffer is not None else 0,
                 "macro_eps": round(cur_macro_eps, 5),
                 "rollout_win_rate": round(win_rate, 4),
                 "rollout_mean_ante": round(mean_ante, 3),
@@ -502,12 +658,20 @@ def run_ppo_train(
             }
             with metrics_path.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(rec) + "\n")
+            exit_msg = ""
+            if exit_coef > 0.0 and exit_buffer is not None:
+                exit_msg = (
+                    f" exit=({stat_exit_pi*inv_b:.3f}/{stat_exit_vf*inv_b:.3f}"
+                    f" imp={last_exit_stats['improved_frac']*100:.0f}%"
+                    f" dQ={last_exit_stats['mean_q_gain']:.3f}"
+                    f" buf={len(exit_buffer)})"
+                )
             print(
                 f"[PPO {update:4d}/{num_updates} step={global_step:,}] "
                 f"ante={mean_ante:.2f} win={win_rate*100:.1f}% ret={mean_ret:.2f} "
                 f"pg={stat_pg*inv_b:.4f} vf={stat_vf*inv_b:.4f} aux={stat_aux*inv_b:.4f} "
                 f"ent=({stat_ent_op*inv_b:.2f}/{stat_ent_slot*inv_b:.2f}/{stat_ent_card*inv_b:.2f}) "
-                f"kl={stat_kl*inv_b:.4f} sps={total_sps:,.0f}",
+                f"kl={stat_kl*inv_b:.4f} sps={total_sps:,.0f}{exit_msg}",
                 flush=True,
             )
 
@@ -545,6 +709,14 @@ def run_ppo_train(
                 f"blinds={ev['mean_blinds_won']:.2f} ret={ev['avg_return']:.2f}",
                 flush=True,
             )
+            if not shaping_unlocked and ev["win_rate"] >= shaping_min_eval_wr:
+                shaping_unlocked = True
+                shaping_unlock_update = update
+                print(
+                    f"[PPO] Shaping anneal unlocked @ update {update} "
+                    f"(win_rate={ev['win_rate']*100:.2f}% >= {shaping_min_eval_wr*100:.1f}%)",
+                    flush=True,
+                )
             model_cfg_dict = dataclasses.asdict(model.cfg)
             score = (ev["win_rate"], ev["mean_ante"])
             if score > best_score:
@@ -557,7 +729,7 @@ def run_ppo_train(
                 }
                 if ema_model is not None:
                     best_ckpt["ema_model"] = ema_model.state_dict()
-                torch.save(best_ckpt, best_path)
+                _atomic_torch_save(best_ckpt, best_path)
 
             latest_ckpt: dict[str, Any] = {
                 "model": model.state_dict(),
@@ -567,10 +739,15 @@ def run_ppo_train(
                 "update": update,
                 "global_step": global_step,
                 "best_score": best_score,
+                "shaping_unlocked": shaping_unlocked,
+                "shaping_unlock_update": shaping_unlock_update,
                 "config": cfg,
             }
             if ema_model is not None:
                 latest_ckpt["ema_model"] = ema_model.state_dict()
-            torch.save(latest_ckpt, latest_path)
+            if bc_kl_coef > 0.0 and update < bc_kl_decay_updates:
+                # Explicit None distinguishes teacher-free training from legacy checkpoints.
+                latest_ckpt["bc_ref"] = bc_ref.state_dict() if bc_ref is not None else None
+            _atomic_torch_save(latest_ckpt, latest_path)
 
     return last_eval

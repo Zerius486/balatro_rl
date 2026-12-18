@@ -23,5 +23,18 @@ jobs:
       - run: uv sync --all-extras
       - run: uv run maturin develop --release
       - run: uv run ruff check python tests tools
-      - run: uv run pytest
+      - run: uv run pytest --ignore=tests/test_rl_env.py
       - run: uv run python tools/content_coverage.py
+
+  rl-cpu:
+    runs-on: ubuntu-latest
+    env:
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --all-extras
+      - run: uv run --no-sync maturin develop --release --locked
+      - run: uv pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: uv run --no-sync python -c "import torch"
+      - run: uv run --no-sync pytest tests/test_rl_env.py

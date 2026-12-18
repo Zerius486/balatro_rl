@@ -62,8 +62,24 @@ uv run --with lupa python tools/lua_run_oracle.py \
 - [内容覆盖](docs/CONTENT.md)
 - [版本、指纹与已知边界](docs/VERSIONING.md)
 
+## PPO 训练
+
+在支持 BF16 的高显存 GPU 运行时中打开 [colab_train.ipynb](notebooks/colab_train.ipynb)，从头运行各单元。Notebook 从 Google Drive 的 `MyDrive/balatro_rl` 读取配套的 `balatro_rl.zip`，在运行时本地编译。首次运行会复制 `runs/colab_blue_v4` 的最新和最佳检查点，后续只写入 `runs/v4_fixed`。不要同时在两个运行时训练同一目录。
+
+[train.yaml](configs/train.yaml) 统一管理训练参数。Colab 按 `blue → purple → gold` 顺序续训，本地默认使用 `local`。配置中的旧运行名称用于定位原有检查点。
+
+在本地完成上述构建并安装匹配设备的 PyTorch 后，可用小型白注配置从零训练。以下命令分别用于启动、续训和评估。
+
+```bash
+uv run --no-sync python -m balatro_rl.rl.train --config configs/train.yaml
+uv run --no-sync python -m balatro_rl.rl.train --config configs/train.yaml --resume
+uv run --no-sync python -m balatro_rl.rl.train --config configs/train.yaml --eval-only
+```
+
+本地配置设置 `use_lookahead: false`，保留 v3 统计特征，将 26 个模拟分数字段置零。旧 v3/v4 配置默认继续使用模拟得分。关闭 `use_v3_features` 的训练和评估自动跳过出牌模拟。续训与评估时保持原观测模式，切换模式请用新运行目录和 `init_checkpoint`。
+
 ## 当前边界
 
-- 当前版本（`v1.0.2`）聚焦纯无界面完整游戏规则模拟器，不包含 RL 训练栈、策略网络或并行批量环境。
+- 包含 Rust 向量化环境、战术求解器与可选的 PyTorch BC、PPO 和 ExIt 训练栈。
 - 不包含图形界面、音频、商业素材、官方存档读写或 Mod API。
 - 默认 `native` RNG 用于高性能模拟；官方种子回放请使用 `balatro_compat`。

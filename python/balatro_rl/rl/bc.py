@@ -43,6 +43,7 @@ def run_bc_pretrain(
     seed = int(cfg.get("seed", 0))
 
     vec = BalatroVecEnv(
+        lookahead=model.cfg.lookahead_enabled,
         num_envs=num_envs,
         seed=seed + 50_000,
         stake=stake,

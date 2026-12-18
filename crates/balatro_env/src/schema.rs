@@ -60,7 +60,7 @@ pub const SHOP_IDS_DIM: usize = 6;
 pub const SHOP_SCALARS_DIM: usize = 7;
 
 pub const PACK_IDS_DIM: usize = 6;
-pub const PACK_SCALARS_DIM: usize = 4;
+pub const PACK_SCALARS_DIM: usize = 7;
 
 // Vocab sizes (0 = PAD/NONE, final index = HIDDEN where applicable)
 pub const DECK_VOCAB: usize = 16; // 1 + 15

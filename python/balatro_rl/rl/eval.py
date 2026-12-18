@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import torch
 
+from balatro_rl.rl.exit_search import search_macro_actions
 from balatro_rl.rl.model import BalatroActorCritic
 from balatro_rl.rl.vec_env import ACTION_OPS, BalatroVecEnv, obs_to_torch
 
@@ -25,9 +26,13 @@ def evaluate_policy(
     device: torch.device | str = "cpu",
     use_bf16: bool = False,
     hybrid_solver_mode: str | None = None,
+    search_macro: bool = False,
+    search_macro_worlds: int = 4,
+    search_macro_horizon: int = 36,
 ) -> dict[str, Any]:
     """Evaluate policy once per fixed seed `[seed_offset, seed_offset + num_episodes)`."""
     vec = BalatroVecEnv(
+        lookahead=False if isinstance(policy, str) else policy.cfg.lookahead_enabled,
         num_envs=num_episodes,
         seed=0,
         stake=stake,
@@ -76,6 +81,19 @@ def evaluate_policy(
             with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=amp_enabled):
                 act_t, _, _, _, _ = policy.act(obs_t, deterministic=deterministic)
             act_np = {k: v.detach().cpu().numpy().astype(np.int32) for k, v in act_t.items()}
+            if search_macro:
+                act_np = search_macro_actions(
+                    vec,
+                    obs,
+                    act_np,
+                    ~collected,
+                    policy,
+                    dev,
+                    amp_enabled,
+                    num_worlds=search_macro_worlds,
+                    horizon=search_macro_horizon,
+                    seed=seed_offset + step_guard,
+                )
             if hybrid_solver_mode is not None:
                 is_playing = (obs["global_scalars"][:, 1] > 0.5) & (~collected)
                 if is_playing.any():

@@ -58,7 +58,7 @@ fn card_matches_active_joker_target(
         })
 }
 
-fn populate_v3_features(slot: &mut SlotObs, run: &RunState) {
+fn populate_v3_features(slot: &mut SlotObs, run: &RunState, lookahead: bool) {
     let macro_phase = matches!(
         run.phase,
         Phase::BlindSelect | Phase::Shop | Phase::PackOpen | Phase::PackTarget
@@ -167,12 +167,13 @@ fn populate_v3_features(slot: &mut SlotObs, run: &RunState) {
     };
     let remaining = (target - score).max(0.0);
 
-    let any_hidden_hand = run.hand.iter().any(|c| run.is_card_hidden(*c));
-    if run.phase == Phase::Playing
+    // Fields 0..26 stay zero after clear() when the policy omits simulated scores.
+    if lookahead
+        && run.phase == Phase::Playing
         && hand_n > 0
         && run.hands_left > 0
         && !run.jokers_flipped
-        && !any_hidden_hand
+        && !run.hand.iter().any(|c| run.is_card_hidden(*c))
     {
         let base = SandboxTemplate::new(run).instantiate(0);
         let before_score = if base.round_score.is_finite() {
@@ -396,6 +397,16 @@ impl SlotObs {
     }
 
     pub fn write(&mut self, run: &RunState, moves_left: u8, pack_cancels_left: u8) {
+        self.write_with_lookahead(run, moves_left, pack_cancels_left, true);
+    }
+
+    pub(crate) fn write_with_lookahead(
+        &mut self,
+        run: &RunState,
+        moves_left: u8,
+        pack_cancels_left: u8,
+        lookahead: bool,
+    ) {
         self.clear();
 
         // 1. Global scalars
@@ -796,6 +807,24 @@ impl SlotObs {
                         self.pack_ids[id_base] = SHOP_CAT_JOKER;
                         self.pack_ids[id_base + 1] = joker_id(joker.kind);
                         self.pack_ids[id_base + 2] = edition_id(joker.edition);
+                        self.pack_scalars[sc_base + 4] =
+                            if joker.stickers.contains(&Sticker::Eternal) {
+                                1.0
+                            } else {
+                                0.0
+                            };
+                        self.pack_scalars[sc_base + 5] =
+                            if joker.stickers.contains(&Sticker::Perishable) {
+                                1.0
+                            } else {
+                                0.0
+                            };
+                        self.pack_scalars[sc_base + 6] =
+                            if joker.stickers.contains(&Sticker::Rental) {
+                                1.0
+                            } else {
+                                0.0
+                            };
                         can_pick = run.can_add_joker(joker);
                     }
                     PackOption::Consumable(c) => {
@@ -904,7 +933,7 @@ impl SlotObs {
             }
             Phase::RoundEnd | Phase::GameOver | Phase::Win => {}
         }
-        populate_v3_features(self, run);
+        populate_v3_features(self, run, lookahead);
     }
 }
 

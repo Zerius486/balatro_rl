@@ -14,4 +14,5 @@ __pycache__/
 .ruff_cache/
 /runs/
 /checkpoints/
+/archive/legacy_training/
 *.pt

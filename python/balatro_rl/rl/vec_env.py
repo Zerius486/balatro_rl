@@ -67,16 +67,25 @@ class BalatroVecEnv:
         max_steps: int = 512,
         reward_mode: str = "v1",
         failure_restart_prob: float = 0.0,
+        *,
+        lookahead: bool = True,
+        _inner: Any = None,
     ) -> None:
-        self._inner = _CoreVecEnv(
-            num_envs=num_envs,
-            seed=seed,
-            stake=stake,
-            deck=deck,
-            max_steps=max_steps,
-            reward_mode=reward_mode,
-            failure_restart_prob=failure_restart_prob,
+        self._inner = (
+            _inner
+            if _inner is not None
+            else _CoreVecEnv(
+                num_envs=num_envs,
+                seed=seed,
+                stake=stake,
+                deck=deck,
+                max_steps=max_steps,
+                reward_mode=reward_mode,
+                failure_restart_prob=failure_restart_prob,
+                lookahead=lookahead,
+            )
         )
+        self.lookahead = lookahead
         self.num_envs = num_envs
         self.stake = stake
         self.deck = deck
@@ -89,6 +98,57 @@ class BalatroVecEnv:
             name: (tuple(shape), _DTYPE_MAP[dtype_name])
             for name, (shape, dtype_name) in self.schema["fields"].items()
         }
+
+    @classmethod
+    def _from_inner(
+        cls,
+        inner: _CoreVecEnv,
+        *,
+        stake: str,
+        deck: str,
+        max_steps: int,
+        reward_mode: str,
+        lookahead: bool,
+    ) -> BalatroVecEnv:
+        return cls(
+            num_envs=inner.num_envs(),
+            seed=0,
+            stake=stake,
+            deck=deck,
+            max_steps=max_steps,
+            reward_mode=reward_mode,
+            failure_restart_prob=0.0,
+            lookahead=lookahead,
+            _inner=inner,
+        )
+
+    def current_obs(self) -> dict[str, np.ndarray]:
+        return self._decode_obs(self._inner.current_obs())
+
+    def fork_sanitized_batch(
+        self,
+        root_env_indices: list[int],
+        world_seeds: list[int],
+        max_steps: int | None = None,
+    ) -> BalatroVecEnv:
+        """Fork with the parent's episode clock. Search depth belongs to the caller."""
+        if max_steps is not None:
+            import warnings
+
+            warnings.warn(
+                "fork max_steps is ignored. Forks inherit the parent episode limit.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        inner = self._inner.fork_sanitized_batch(root_env_indices, world_seeds)
+        return self._from_inner(
+            inner,
+            stake=self.stake,
+            deck=self.deck,
+            max_steps=self.max_steps,
+            reward_mode=self.reward_mode,
+            lookahead=self.lookahead,
+        )
 
     def _decode_obs(self, raw: dict[str, bytes]) -> dict[str, np.ndarray]:
         out: dict[str, np.ndarray] = {}
