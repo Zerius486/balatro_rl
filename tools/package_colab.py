@@ -33,13 +33,26 @@ def package():
     rev = git("rev-parse", "HEAD").decode().strip()
     dest = ROOT / "dist" / rev
     dest.mkdir(parents=True, exist_ok=True)
-    archive = git("archive", "--format=zip", rev, *FILES, "crates", "python", "tests", TEMPLATE)
+    archive = git(
+        "-c",
+        "core.autocrlf=false",
+        "archive",
+        "--format=zip",
+        rev,
+        *FILES,
+        "crates",
+        "python",
+        "tests",
+        TEMPLATE,
+    )
     with zipfile.ZipFile(io.BytesIO(archive)) as src:
         notebook = json.loads(src.read(TEMPLATE))
         with zipfile.ZipFile(dest / "balatro_rl.zip", "w") as out:
             for name in sorted(src.namelist()):
                 if name in FILES or name.endswith((".rs", ".toml", ".json", ".py", "py.typed")):
-                    out.writestr(zipfile.ZipInfo(name), src.read(name), zipfile.ZIP_DEFLATED)
+                    entry = zipfile.ZipInfo(name)
+                    entry.create_system = 3  # Unix metadata on every build host
+                    out.writestr(entry, src.read(name), zipfile.ZIP_DEFLATED)
     digest = hashlib.sha256((dest / "balatro_rl.zip").read_bytes()).hexdigest()
     replacements = {
         "SRC": f'SRC = ROOT / "releases/{rev}/balatro_rl.zip"',
