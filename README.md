@@ -62,9 +62,17 @@ uv run --with lupa python tools/lua_run_oracle.py \
 - [内容覆盖](docs/CONTENT.md)
 - [版本、指纹与已知边界](docs/VERSIONING.md)
 
+## 远程开发与云端发布
+
+在 Linux 开发机上安装 Git、GNU Make、Rustup 和 uv。首次执行 `make setup` 创建当前架构的 Python 3.12 环境，默认安装 CPU 版 PyTorch。执行 `make check` 重建扩展并运行 Rust 和 Python 检查。不要从其他主机复制虚拟环境或编译产物。
+
+1. 提交并推送通过测试的代码，在干净的工作区执行 `make package`。产物位于 `dist/<完整提交哈希>/`，只包含源码压缩包和已绑定路径与 SHA-256 的训练笔记本。
+2. 将该哈希目录整个上传到 `MyDrive/balatro_rl/releases/`。若开发机已挂载 Drive，可用 `make deploy DRIVE_ROOT=/挂载点/MyDrive/balatro_rl` 执行测试、打包和复制。已有发布目录会拒绝覆盖。
+3. 等旧运行时停止写入后，在 Colab 打开发布目录里的 `colab_train.ipynb`。多个版本共用续训路径，发布本身不会触发训练。切换版本前确认检查点兼容，保留上次发布以便回退。
+
 ## PPO 训练
 
-在支持 BF16 的高显存 GPU 运行时中打开 [colab_train.ipynb](notebooks/colab_train.ipynb)，从头运行各单元。Notebook 从 Google Drive 的 `MyDrive/balatro_rl` 读取配套的 `balatro_rl.zip`，在运行时本地编译。首次运行会复制 `runs/colab_blue_v4` 的最新和最佳检查点，后续只写入 `runs/v4_fixed`。不要同时在两个运行时训练同一目录。
+在支持 BF16 的高显存 GPU 运行时中从头运行发布版的各单元。仓库中的[模板](notebooks/colab_train.ipynb)保留旧版 Drive 根目录路径。发布版读取对应提交的源码包，在运行时本地编译。首次运行会复制 `runs/colab_blue_v4` 的最新和最佳检查点，后续只写入 `runs/v4_fixed`。不要同时在两个运行时训练同一目录。
 
 [train.yaml](configs/train.yaml) 统一管理训练参数。Colab 按 `blue → purple → gold` 顺序续训，本地默认使用 `local`。配置中的旧运行名称用于定位原有检查点。
 
